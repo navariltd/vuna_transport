@@ -582,6 +582,19 @@ def failed_pickup(task):
 
 
 def guard_pickup_proof_cancellation(proof):
+	if proof.get("return_request"):
+		from vuna_transport.services.execution.multi_source_return_service import (
+			is_multi_source,
+			linked_documents,
+		)
+
+		request = frappe.get_doc("Return Request", proof.return_request)
+		if (
+			is_multi_source(request)
+			and request.return_context != "Depot"
+			and any(doc.docstatus == 1 for doc in linked_documents(request))
+		):
+			frappe.throw(_("Cancel the posted Sales Returns before cancelling their collection proof."))
 	if frappe.db.exists("Stock Entry", {"vuna_return_pickup_proof": proof.name, "docstatus": ["!=", 2]}):
 		frappe.throw(_("Cancel or delete the pickup Stock Entry before cancelling its POD."))
 

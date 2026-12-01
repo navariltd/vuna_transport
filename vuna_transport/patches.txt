@@ -10,6 +10,7 @@ vuna_transport.patches.migrate_vehicle_refrigeration
 vuna_transport.patches.rename_transport_load_doctypes
 vuna_transport.patches.retire_delivery_orders_before_sync
 vuna_transport.patches.guard_delivery_order_retirement
+vuna_transport.patches.migrate_return_reason_links
 
 [post_model_sync]
 # Patches added in this section will be executed after doctypes are migrated
@@ -41,3 +42,4 @@ vuna_transport.patches.migrate_requested_transport_uom
 vuna_transport.patches.use_standard_purchase_order_addresses
 vuna_transport.patches.initialize_driver_stock_policy
 vuna_transport.patches.repair_customer_demand_shipping_addresses
+vuna_transport.patches.backfill_return_request_references

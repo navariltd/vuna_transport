@@ -9,7 +9,7 @@ from vuna_transport.services.shared.security_service import (
 )
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def prepare_stock_entry(proof_name: str) -> str:
 	from vuna_transport.services.execution.return_pickup_service import (
 		post_pickup_stock,
@@ -35,6 +35,13 @@ def prepare_stock_entry(proof_name: str) -> str:
 		return name
 	if proof.proof_type == "Transfer Receipt":
 		validate_proof(proof)
+		from vuna_transport.services.execution.multi_return_receiving_service import (
+			prepare_receipts,
+			request_for_proof,
+		)
+
+		if request_for_proof(proof):
+			return prepare_receipts(proof, allow_draft_proof=True)[0].name
 		entry = _make_receipt_stock_entry(proof, allow_draft_proof=True)
 		if entry.is_new():
 			entry.insert()

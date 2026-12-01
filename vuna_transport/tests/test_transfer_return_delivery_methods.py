@@ -99,9 +99,54 @@ class TestTransferReturnDeliveryMethods(TestCase):
 				)
 			)
 
-	def test_submitted_return_still_requires_a_method(self):
+	def test_customer_return_can_save_and_submit_without_method(self):
+		for status in (0, 1):
+			doc = source(docstatus=status, delivery_method=None, transport_arranged_by="Company")
+			self.assertIsNone(service.validate_source_delivery_method(doc))
+			self.assertIsNone(doc.transport_arranged_by)
+
+	def test_customer_pickup_still_requires_a_method(self):
 		with self.assertRaises(ValueError):
-			service.validate_source_delivery_method(source(docstatus=1, delivery_method=None))
+			service.source_uses_company_transport(source(docstatus=1, delivery_method=None))
+
+	def test_depot_return_can_save_and_submit_without_method_or_stale_responsibility(self):
+		for status in (0, 1):
+			doc = source(
+				docstatus=status,
+				return_context="Depot",
+				delivery_method=None,
+				transport_arranged_by="Company",
+			)
+			self.assertIsNone(service.validate_source_delivery_method(doc))
+			self.assertIsNone(doc.transport_arranged_by)
+
+	def test_depot_return_still_requires_explicit_method_for_pickup(self):
+		with self.assertRaises(ValueError):
+			service.source_uses_company_transport(
+				source(docstatus=1, return_context="Depot", delivery_method=None)
+			)
+
+	def test_depot_without_method_does_not_automatically_create_demand(self):
+		from vuna_transport.services.demand.source_policy_service import automatically_create_from_source
+
+		with patch(
+			"vuna_transport.services.demand.source_policy_service.get_source_policy",
+			return_value=frappe._dict(enabled=True, creation_mode="Automatic"),
+		):
+			self.assertEqual(
+				automatically_create_from_source(
+					source(docstatus=1, return_context="Depot", delivery_method=None)
+				),
+				[],
+			)
+
+	def test_depot_method_cannot_be_cleared_after_transport_work_exists(self):
+		for references in ([True], [False, True]):
+			doc = source(docstatus=1, return_context="Depot", delivery_method=None)
+			doc.get_doc_before_save = lambda: source(docstatus=1, return_context="Depot")
+			self.references.side_effect = references
+			with self.subTest(references=references), self.assertRaises(ValueError):
+				service.validate_source_delivery_method(doc)
 
 	def test_transfer_without_method_skips_automatic_transport_generation(self):
 		from vuna_transport.services.demand.source_policy_service import automatically_create_from_source
