@@ -337,6 +337,18 @@ class TestReturnReferences(unittest.TestCase):
 			{row["document_name"] for row in metadata["documents"]}, {"RIN", "PICKUP", "DISPOSITION"}
 		)
 
+	def test_multiple_inspections_sharing_a_disposition_are_deduplicated(self):
+		self.backlinks["Return Inspection"] = ["RIN-1", "RIN-2"]
+		self.backlinks["Stock Entry"] = ["DISPOSITION"]
+		for name in ("RIN-1", "RIN-2"):
+			self.docs[("Return Inspection", name)] = Row(company="Company", stock_entry="DISPOSITION")
+		self.docs[("Stock Entry", "DISPOSITION")] = Row(company="Company")
+		metadata = service.build_legacy_reference_metadata(self.request)
+		self.assertEqual(
+			[row["document_name"] for row in metadata["documents"]],
+			["DISPOSITION", "RIN-1", "RIN-2"],
+		)
+
 	def test_missing_mismatched_or_nonreturn_links_are_not_guessed(self):
 		self.request.return_stock_document = "MISSING"
 		self.item.delivery_note_item = "MISSING-ITEM"

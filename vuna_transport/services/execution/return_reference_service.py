@@ -5,6 +5,8 @@ Legacy fields continue to drive execution until all downstream consumers have
 been migrated. Never trust the document mirror for quantities or docstatus.
 """
 
+from collections import deque
+
 import frappe
 from frappe import _
 from frappe.utils import flt
@@ -216,7 +218,9 @@ def build_legacy_reference_metadata(request):
 			):
 				candidates.append(("Stock Entry", name, "Stock Movement"))
 	documents, seen = [], set()
-	for kind, name, role in candidates:
+	pending = deque(candidates)
+	while pending:
+		kind, name, role = pending.popleft()
 		if (kind, name) in seen:
 			continue
 		seen.add((kind, name))
@@ -230,7 +234,7 @@ def build_legacy_reference_metadata(request):
 			warnings.append(_("Linked {0} {1} belongs to another company.").format(kind, name))
 			continue
 		if kind == "Return Inspection" and doc.get("stock_entry"):
-			candidates.append(("Stock Entry", doc.stock_entry, "Stock Movement"))
+			pending.append(("Stock Entry", doc.stock_entry, "Stock Movement"))
 		values = {"document_type": kind, "document_name": name, "document_role": role}
 		if (
 			sources
