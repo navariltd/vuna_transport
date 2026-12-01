@@ -62,6 +62,7 @@
   "allow_driver_purchase_receipt",
   "allow_driver_end_transit",
   "scan_permissions_section",
+  "allow_dispatch_without_loading_scan",
   "allowed_loaded_scan_roles",
   "allowed_dispatched_scan_roles",
   "delivery_order_retirement_manifest"
@@ -427,6 +428,13 @@
    "label": "Dispatch Scan Permissions"
   },
   {
+   "fieldname": "allow_dispatch_without_loading_scan",
+   "fieldtype": "Check",
+   "label": "Allow Dispatch Without Loading Scan",
+   "default": "0",
+   "description": "Allow authorized users to dispatch submitted Delivery Notes directly from Ready for Loading without recording a Loaded scan."
+  },
+  {
    "description": "Roles allowed to scan Delivery Notes from Ready for Loading to Loaded.",
    "fieldname": "allowed_loaded_scan_roles",
    "fieldtype": "Table MultiSelect",
@@ -434,7 +442,7 @@
    "options": "Transport Scan Role"
   },
   {
-   "description": "Roles allowed to scan Delivery Notes from Loaded to Dispatched.",
+   "description": "Roles allowed to mark Delivery Notes as Dispatched; a Loaded scan is required unless direct dispatch is enabled.",
    "fieldname": "allowed_dispatched_scan_roles",
    "fieldtype": "Table MultiSelect",
    "label": "Roles Allowed to Mark Dispatched",
