@@ -1,43 +1,16 @@
 // Copyright (c) 2026, Yovuna Technologies Limited and contributors
 
 frappe.ui.form.on("Return Inspection", {
-	async onload(frm) {
-		if (!frm.is_new() || frm._inspection_default_doc === frm.doc) return;
-		const initial_doc = frm.doc;
-		frm._inspection_default_doc = initial_doc;
-		const initial_value = frm.doc.inspection_required;
-		const value = await frappe.db.get_single_value(
-			"Transport Settings",
-			"require_quality_inspection_for_return_inspection"
-		);
-		if (
-			frm.is_new() &&
-			frm.doc === initial_doc &&
-			frm.doc.inspection_required === initial_value
-		)
-			await frm.set_value("inspection_required", cint(value));
-	},
 	setup(frm) {
-		frm.set_query("quality_inspection", "results", (doc, cdt, cdn) => {
-			const row = frappe.get_doc(cdt, cdn);
-			return {
-				filters: {
-					docstatus: ["<", 2],
-					reference_type: frm.doc.receiving_stock_entry
-						? "Stock Entry"
-						: "Delivery Note",
-					reference_name: frm.doc.receiving_stock_entry || frm.doc.sales_return,
-					item_code: row.item_code,
-					child_row_reference: row.stock_entry_detail || row.delivery_note_item,
-				},
-			};
-		});
 		frm.set_query("item_code", "results", () => ({
 			query: frm.doc.receiving_stock_entry
 				? "vuna_transport.services.execution.depot_return_inspection_service.item_query"
+				: frm.doc.sales_return_invoice
+				? "vuna_transport.services.execution.return_followup_service.inspection_item_query"
 				: "vuna_transport.services.execution.return_v2_service.get_sales_return_inspection_item_query",
 			filters: {
 				sales_return: frm.doc.sales_return,
+				sales_return_invoice: frm.doc.sales_return_invoice,
 				receiving_stock_entry: frm.doc.receiving_stock_entry,
 				return_request: frm.doc.return_request,
 			},
@@ -47,9 +20,12 @@ frappe.ui.form.on("Return Inspection", {
 			return {
 				query: frm.doc.receiving_stock_entry
 					? "vuna_transport.services.execution.depot_return_inspection_service.item_query"
+					: frm.doc.sales_return_invoice
+					? "vuna_transport.services.execution.return_followup_service.inspection_item_query"
 					: "vuna_transport.services.execution.return_v2_service.get_sales_return_inspection_batch_query",
 				filters: {
 					sales_return: frm.doc.sales_return,
+					sales_return_invoice: frm.doc.sales_return_invoice,
 					receiving_stock_entry: frm.doc.receiving_stock_entry,
 					return_request: frm.doc.return_request,
 					item_code: row.item_code,
@@ -74,20 +50,10 @@ frappe.ui.form.on("Return Inspection", {
 
 	refresh(frm) {
 		render_inspection_uom_summary(frm);
-		frm.toggle_display("sales_return", !frm.doc.receiving_stock_entry);
-		if (
-			!frm.is_new() &&
-			frm.doc.docstatus === 0 &&
-			frm.has_perm("write") &&
-			frappe.model.can_create("Quality Inspection")
-		) {
-			frm.add_custom_button(
-				__("Quality Inspections"),
-				() => create_return_quality_inspections(frm),
-				__("Create")
-			);
-			frm.page.set_inner_btn_group_as_primary(__("Create"));
-		}
+		frm.toggle_display(
+			"sales_return",
+			!frm.doc.receiving_stock_entry && !frm.doc.sales_return_invoice
+		);
 		if (frm.doc.docstatus !== 1 || frm.doc.stock_entry) return;
 		frm.add_custom_button(
 			__("Stock Entry (Material Transfer)"),
@@ -110,32 +76,31 @@ frappe.ui.form.on("Return Inspection", {
 		render_inspection_uom_summary(frm);
 		// Depot receipts are validated per source row AND batch on the server.
 		if (frm.doc.receiving_stock_entry || frm.doc.docstatus === 0) return;
+		const source_field = frm.doc.sales_return_invoice
+			? "sales_invoice_item"
+			: "delivery_note_item";
 		const totals = {};
 		for (const row of frm.doc.results || []) {
-			if (!row.delivery_note_item) continue;
-			totals[row.delivery_note_item] =
-				(totals[row.delivery_note_item] || 0) + flt(row.inspection_qty);
+			if (!row[source_field]) continue;
+			totals[row[source_field]] = (totals[row[source_field]] || 0) + flt(row.inspection_qty);
 		}
 		const mismatches = (frm.doc.results || [])
-			.filter((row) => row.delivery_note_item && row.received_stock_qty != null)
+			.filter((row) => row[source_field] && row.received_stock_qty != null)
 			.filter(
 				(row, index, rows) =>
 					rows.findIndex(
-						(candidate) => candidate.delivery_note_item === row.delivery_note_item
+						(candidate) => candidate[source_field] === row[source_field]
 					) === index
 			)
 			.filter(
 				(row) =>
-					Math.abs((totals[row.delivery_note_item] || 0) - flt(row.received_stock_qty)) >
-					1e-6
+					Math.abs((totals[row[source_field]] || 0) - flt(row.received_stock_qty)) > 1e-6
 			);
 		if (mismatches.length) {
 			const item_names = mismatches
-				.map((row) => row.item_code || row.delivery_note_item)
+				.map((row) => row.item_code || row[source_field])
 				.join(", ");
-			const totals_text = mismatches
-				.map((row) => totals[row.delivery_note_item] || 0)
-				.join(", ");
+			const totals_text = mismatches.map((row) => totals[row[source_field]] || 0).join(", ");
 			const received_text = mismatches.map((row) => row.received_stock_qty).join(", ");
 			frappe.throw(
 				__("Inspection rows for") +
@@ -162,124 +127,6 @@ frappe.ui.form.on("Return Inspection", {
 		}
 	},
 });
-
-function create_return_quality_inspections(frm) {
-	if (frm.is_dirty()) {
-		frappe.msgprint(__("Save the Return Inspection before creating Quality Inspections."));
-		return;
-	}
-	const selected = new Set(
-		frm.fields_dict.results.grid.get_selected_children().map((row) => row.name)
-	);
-	const rows = (frm.doc.results || []).filter((row) => !row.quality_inspection);
-	if (!rows.length) {
-		frappe.msgprint(__("Every result row already has a Quality Inspection."));
-		return;
-	}
-	const name = frm.doc.name;
-	const modified = frm.doc.modified;
-	const dialog = new frappe.ui.Dialog({
-		title: __("Create Quality Inspections"),
-		size: "large",
-		fields: [
-			{
-				fieldtype: "Table",
-				fieldname: "results",
-				label: __("Result Rows"),
-				cannot_add_rows: true,
-				cannot_delete_rows: true,
-				data: rows.map((row) => ({
-					result_row: row.name,
-					item_code: row.item_code,
-					result: row.result,
-					inspection_qty: row.inspection_qty,
-					stock_uom: row.stock_uom,
-					batch_no: row.batch_no,
-					__checked: selected.size ? selected.has(row.name) : 1,
-				})),
-				fields: [
-					{ fieldname: "result_row", fieldtype: "Data", hidden: 1 },
-					{
-						fieldname: "item_code",
-						fieldtype: "Link",
-						options: "Item",
-						label: __("Item"),
-						read_only: 1,
-						in_list_view: 1,
-						columns: 3,
-					},
-					{
-						fieldname: "result",
-						fieldtype: "Data",
-						label: __("Result"),
-						read_only: 1,
-						in_list_view: 1,
-						columns: 2,
-					},
-					{
-						fieldname: "inspection_qty",
-						fieldtype: "Float",
-						label: __("Quantity"),
-						read_only: 1,
-						in_list_view: 1,
-						columns: 2,
-					},
-					{
-						fieldname: "stock_uom",
-						fieldtype: "Link",
-						options: "UOM",
-						label: __("UOM"),
-						read_only: 1,
-						in_list_view: 1,
-						columns: 1,
-					},
-					{
-						fieldname: "batch_no",
-						fieldtype: "Link",
-						options: "Batch",
-						label: __("Batch"),
-						read_only: 1,
-						in_list_view: 1,
-						columns: 2,
-					},
-				],
-			},
-		],
-		primary_action_label: __("Create"),
-		async primary_action() {
-			if (frm.is_dirty() || frm.doc.name !== name || frm.doc.modified !== modified) {
-				frappe.msgprint(
-					__("The Return Inspection has changed. Save it and reopen this dialog.")
-				);
-				return;
-			}
-			const names = dialog.fields_dict.results.grid
-				.get_selected_children()
-				.map((row) => row.result_row);
-			if (!names.length) {
-				frappe.msgprint(__("Select at least one result row."));
-				return;
-			}
-			dialog.get_primary_btn().prop("disabled", true);
-			try {
-				const { message } = await frappe.call({
-					method: "vuna_transport.services.execution.return_inspection_quality_service.create_quality_inspections",
-					args: { return_inspection: name, result_rows: names, modified },
-					freeze: true,
-				});
-				dialog.hide();
-				await frm.reload_doc();
-				frappe.show_alert({
-					message: __("Created {0} Quality Inspection(s).", [message.created.length]),
-					indicator: "green",
-				});
-			} finally {
-				dialog.get_primary_btn().prop("disabled", false);
-			}
-		},
-	});
-	dialog.show();
-}
 
 frappe.ui.form.on("Return Inspection Result", {
 	inspection_qty: render_inspection_uom_summary,
@@ -330,6 +177,23 @@ frappe.ui.form.on("Return Inspection Result", {
 			});
 	},
 
+	sales_invoice_item(frm, cdt, cdn) {
+		const row = frappe.get_doc(cdt, cdn);
+		if (!row.sales_invoice_item) return;
+		frappe.db
+			.get_value("Sales Invoice Item", row.sales_invoice_item, [
+				"item_code",
+				"stock_uom",
+				"stock_qty",
+				"batch_no",
+				"serial_no",
+				"serial_and_batch_bundle",
+			])
+			.then(({ message }) => {
+				if (message) apply_receipt_item_details(cdt, cdn, message);
+			});
+	},
+
 	result(frm, cdt, cdn) {
 		render_inspection_uom_summary(frm);
 		const row = frappe.get_doc(cdt, cdn);
@@ -370,9 +234,12 @@ function resolve_receipt_item(frm, cdt, cdn) {
 		.call({
 			method: frm.doc.receiving_stock_entry
 				? "vuna_transport.services.execution.depot_return_inspection_service.get_item_options"
+				: frm.doc.sales_return_invoice
+				? "vuna_transport.services.execution.return_followup_service.get_sales_inspection_items"
 				: "vuna_transport.services.execution.return_v2_service.get_sales_return_inspection_item_options",
 			args: {
 				sales_return: frm.doc.sales_return,
+				sales_return_invoice: frm.doc.sales_return_invoice,
 				receiving_stock_entry: frm.doc.receiving_stock_entry,
 				return_request: frm.doc.return_request,
 				item_code: row.item_code,
@@ -386,7 +253,11 @@ function resolve_receipt_item(frm, cdt, cdn) {
 				frappe.model.set_value(
 					cdt,
 					cdn,
-					frm.doc.receiving_stock_entry ? "stock_entry_detail" : "delivery_note_item",
+					frm.doc.receiving_stock_entry
+						? "stock_entry_detail"
+						: frm.doc.sales_return_invoice
+						? "sales_invoice_item"
+						: "delivery_note_item",
 					matches[0].name
 				);
 				if (frm.doc.receiving_stock_entry)
@@ -433,7 +304,11 @@ function resolve_receipt_item(frm, cdt, cdn) {
 				frappe.model.set_value(
 					cdt,
 					cdn,
-					frm.doc.receiving_stock_entry ? "stock_entry_detail" : "delivery_note_item",
+					frm.doc.receiving_stock_entry
+						? "stock_entry_detail"
+						: frm.doc.sales_return_invoice
+						? "sales_invoice_item"
+						: "delivery_note_item",
 					null
 				);
 				frappe.msgprint(__("Select the batch for this item before continuing."));
@@ -441,7 +316,11 @@ function resolve_receipt_item(frm, cdt, cdn) {
 				frappe.model.set_value(
 					cdt,
 					cdn,
-					frm.doc.receiving_stock_entry ? "stock_entry_detail" : "delivery_note_item",
+					frm.doc.receiving_stock_entry
+						? "stock_entry_detail"
+						: frm.doc.sales_return_invoice
+						? "sales_invoice_item"
+						: "delivery_note_item",
 					null
 				);
 				frappe.msgprint(
@@ -478,7 +357,7 @@ function inspection_quantities_by_uom(results) {
 			});
 		}
 		const group = groups.get(row.stock_uom);
-		const source = row.stock_entry_detail || row.delivery_note_item;
+		const source = row.stock_entry_detail || row.sales_invoice_item || row.delivery_note_item;
 		if (source) {
 			// Split result rows repeat their source/batch received quantity.
 			const key = JSON.stringify([

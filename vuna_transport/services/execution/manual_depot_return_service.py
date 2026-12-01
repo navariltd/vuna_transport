@@ -60,11 +60,17 @@ def get_depot_receipt_query(
 	filters = frappe.parse_json(filters) if isinstance(filters, str) else (filters or {})
 	if not filters.get("warehouse") or not filters.get("company"):
 		return []
+	excluded = filters.get("exclude_documents") or []
+	if not isinstance(excluded, list) or any(not isinstance(name, str) for name in excluded):
+		frappe.throw(_("Excluded source documents must be a list of document names."))
 	require_document_permission(frappe.get_doc("Warehouse", filters["warehouse"]), "read")
+	stock_filters = {"docstatus": 1, "add_to_transit": 0, "company": filters["company"]}
+	if excluded:
+		stock_filters["name"] = ["not in", excluded]
 	# get_list retains Stock Entry permission/user-permission conditions.
 	names = frappe.get_list(
 		"Stock Entry",
-		filters={"docstatus": 1, "add_to_transit": 0, "company": filters["company"]},
+		filters=stock_filters,
 		pluck="name",
 		limit_page_length=0,
 	)
@@ -84,7 +90,7 @@ def get_depot_receipt_query(
 	)
 
 
-def validate_manual_depot_return(request):
+def validate_manual_depot_return(request, *, update_state=True):
 	from vuna_transport.services.execution.return_v2_service import _validate_warehouse
 
 	if not request.source_stock_entry or not request.source_warehouse:
@@ -158,7 +164,7 @@ def validate_manual_depot_return(request):
 		)
 		.where(
 			(parent.docstatus != 2)
-			& (parent.source_stock_entry == stock.name)
+			& (item.stock_entry_detail.isin([key[0] for key in options]))
 			& (parent.source_warehouse == request.source_warehouse)
 			& (parent.name != (request.name or ""))
 		)
@@ -179,4 +185,5 @@ def validate_manual_depot_return(request):
 	from vuna_transport.services.execution.depot_return_service import depot_return_state
 	from vuna_transport.services.execution.return_service import _apply_return_state
 
-	_apply_return_state(request, depot_return_state(request))
+	if update_state:
+		_apply_return_state(request, depot_return_state(request))

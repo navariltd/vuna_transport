@@ -65,7 +65,11 @@ def serialized_request(request, trip):
 	for row in get_depot_return_items(opening.name, request.source_warehouse):
 		manual.append(
 			"items",
-			{**row, "requested_return_qty": row.delivered_qty, "return_reason": "Serialized rollback return"},
+			{
+				**row,
+				"requested_return_qty": row.delivered_qty,
+				"return_reason_notes": "Serialized rollback return",
+			},
 		)
 	manual.insert()
 	manual.submit()
@@ -98,7 +102,7 @@ def manual_request(request):
 			{
 				**row,
 				"requested_return_qty": row.delivered_qty,
-				"return_reason": "Rollback later depot return",
+				"return_reason_notes": "Rollback later depot return",
 			},
 		)
 	manual.insert()

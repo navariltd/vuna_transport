@@ -164,10 +164,10 @@ class TestDepotInspection(unittest.TestCase):
 		self.doc.results[0].serial_no, self.doc.results[1].serial_no = "S1", "S2"
 		inspection.validate_inspection(self.doc)
 
-	def test_setting_requires_qi_for_every_group_on_submit(self):
+	def test_retired_setting_does_not_require_another_qi_on_submit(self):
 		self.framework.db.get_single_value.return_value = 1
-		with self.assertRaises(ValueError):
-			inspection.validate_inspection(self.doc)
+		inspection.validate_inspection(self.doc)
+		self.framework.db.get_single_value.assert_not_called()
 
 	def test_setting_does_not_block_draft_preparation(self):
 		self.framework.db.get_single_value.return_value = 1

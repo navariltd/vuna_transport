@@ -462,7 +462,7 @@ def create_depot_case(proof_name: str, source_warehouse: str, return_warehouse: 
 				"conversion_factor": row.conversion_factor,
 				"batch_no": row.batch_no,
 				"serial_no": row.serial_no,
-				"return_reason": proof.notes,
+				"return_reason_notes": proof.notes,
 			},
 		)
 	request.insert()

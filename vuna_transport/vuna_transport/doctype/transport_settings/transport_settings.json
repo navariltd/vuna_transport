@@ -414,10 +414,12 @@
   },
   {
    "default": "0",
-   "description": "When enabled, every Return Inspection result group must have its own submitted ERPNext Quality Inspection.",
    "fieldname": "require_quality_inspection_for_return_inspection",
    "fieldtype": "Check",
-   "label": "Require Quality Inspection for Returns"
+   "label": "Require Quality Inspection for Returns",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "scan_permissions_section",
@@ -455,7 +457,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-20 09:20:25.873288",
+ "modified": "2026-12-01 19:03:22.000000",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Transport Settings",

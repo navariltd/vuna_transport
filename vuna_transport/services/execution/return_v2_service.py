@@ -19,6 +19,12 @@ def is_v2_return_request(request) -> bool:
 	return request.get("process_version") == RETURN_PROCESS_V2
 
 
+def sales_inspection_reference(inspection):
+	if inspection.get("sales_return_invoice"):
+		return "Sales Invoice", inspection.sales_return_invoice, "sales_invoice_item"
+	return "Delivery Note", inspection.sales_return, "delivery_note_item"
+
+
 def _validate_return_inspection_sales_return(inspection) -> None:
 	if inspection.sales_return and frappe.db.exists(
 		"Shipment Diversion", {"sales_return": inspection.sales_return, "docstatus": ["!=", 2]}
@@ -28,14 +34,35 @@ def _validate_return_inspection_sales_return(inspection) -> None:
 				"This vehicle receipt is committed to a Shipment Diversion. Record its Quality Inspection on the Sales Return or inspect the receiving depot's return case; do not move the same stock again."
 			)
 		)
-	sales_return = frappe.get_doc("Delivery Note", inspection.sales_return)
+	kind, reference, row_field = sales_inspection_reference(inspection)
+	sales_return = frappe.get_doc(kind, reference)
 	require_document_permission(sales_return, "read")
+	frappe.db.get_value(kind, reference, "name", for_update=True)
+	if frappe.db.exists(
+		"Return Inspection",
+		{
+			("sales_return_invoice" if kind == "Sales Invoice" else "sales_return"): reference,
+			"docstatus": ["!=", 2],
+			"name": ["!=", inspection.get("name") or ""],
+		},
+	):
+		frappe.throw(_("This receipt already has an active Return Inspection."))
+	if kind == "Sales Invoice" and not sales_return.update_stock:
+		frappe.throw(_("Inspect the stock-updating credit note, not a credit-only invoice."))
 	if sales_return.docstatus != 1 or not sales_return.is_return:
 		frappe.throw(_("Sales Return {0} must be submitted before inspection.").format(sales_return.name))
 	request_name = sales_return.vuna_return_request
 	if not request_name:
 		frappe.throw(_("Sales Return {0} must be linked to a Return Request.").format(sales_return.name))
 	request = frappe.get_doc("Return Request", request_name)
+	if kind == "Sales Invoice":
+		require_document_permission(request, "read")
+		if (
+			request.docstatus != 1
+			or request.company != sales_return.company
+			or request.customer != sales_return.customer
+		):
+			frappe.throw(_("The inspection receipt must belong to its submitted Return Request."))
 	inspection.return_request = request.name
 	inspection.company = sales_return.company
 	inspection.customer = sales_return.customer
@@ -53,16 +80,15 @@ def _validate_return_inspection_sales_return(inspection) -> None:
 		frappe.throw(_("Add at least one inspection result group."))
 
 	source_items = {row.name: row for row in sales_return.items if flt(row.stock_qty) < 0}
+	from vuna_transport.services.execution.multi_source_return_service import _identities
+
 	inspected_by_item = defaultdict(float)
+	inspected_batches = defaultdict(float)
 	inspected_serials_by_item = defaultdict(set)
-	quality_inspections = set()
-	from vuna_transport.services.execution.return_inspection_quality_service import (
-		validate_result_quality_inspection,
-	)
 
 	accepted = rejected = 0.0
 	for row in inspection.results:
-		source = source_items.get(row.delivery_note_item)
+		source = source_items.get(row.get(row_field))
 		if not source and row.item_code:
 			candidates = [
 				item
@@ -71,7 +97,7 @@ def _validate_return_inspection_sales_return(inspection) -> None:
 			]
 			if len(candidates) == 1:
 				source = candidates[0]
-				row.delivery_note_item = source.name
+				row.set(row_field, source.name)
 			elif len(candidates) > 1:
 				frappe.throw(_("Row #{0}: Select the batch for {1}.").format(row.idx, row.item_code))
 		if not source:
@@ -82,7 +108,19 @@ def _validate_return_inspection_sales_return(inspection) -> None:
 		row.stock_uom = source.stock_uom
 		row.received_stock_qty = abs(flt(source.stock_qty))
 		row.serial_and_batch_bundle = source.serial_and_batch_bundle
-		row.batch_no = source.batch_no
+		identities = _identities(source)
+		if row.batch_no and row.batch_no not in identities:
+			frappe.throw(_("Inspection batches must belong to the receiving document row."))
+		if len(identities) == 1:
+			row.batch_no = next(iter(identities)) or None
+		if len(identities) > 1 and not row.batch_no:
+			frappe.throw(_("Split inspection results by the batches received on this item."))
+		inspected_batches[(source.name, row.batch_no or "")] += flt(row.inspection_qty)
+		if (
+			inspected_batches[(source.name, row.batch_no or "")]
+			> identities[row.batch_no or ""]["stock_qty"] + 1e-6
+		):
+			frappe.throw(_("Inspection quantity exceeds the received quantity for this batch."))
 		if flt(row.inspection_qty) <= 0:
 			frappe.throw(_("Row #{0}: Inspection quantity must be greater than zero.").format(row.idx))
 		if row.result == "Rejected" and not row.reason:
@@ -93,8 +131,7 @@ def _validate_return_inspection_sales_return(inspection) -> None:
 			_validate_warehouse(row.target_warehouse, inspection.company)
 			if row.result == "Rejected":
 				_validate_rejected_warehouse(row.target_warehouse)
-		validate_result_quality_inspection(inspection, row, quality_inspections)
-		serials = {serial for serial in (source.serial_no or "").splitlines() if serial}
+		serials = set(identities[row.batch_no or ""]["serials"])
 		row_serials = [serial for serial in (row.serial_no or "").splitlines() if serial]
 		if serials:
 			if len(row_serials) != int(flt(row.inspection_qty)) or not set(row_serials).issubset(serials):
@@ -131,6 +168,19 @@ def _validate_return_inspection_sales_return(inspection) -> None:
 
 
 def validate_return_inspection(inspection) -> None:
+	from vuna_transport.services.execution.return_inspection_quality_service import (
+		preserve_legacy_quality_links,
+	)
+
+	preserve_legacy_quality_links(inspection)
+	if (
+		sum(
+			bool(inspection.get(field))
+			for field in ("sales_return", "sales_return_invoice", "receiving_stock_entry")
+		)
+		> 1
+	):
+		frappe.throw(_("Inspect exactly one receiving document at a time."))
 	if inspection.get("receiving_stock_entry"):
 		from vuna_transport.services.execution.depot_return_inspection_service import validate_inspection
 
@@ -298,31 +348,40 @@ def validate_return_stock_entry(doc, method=None) -> None:
 			)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def create_return_inspection_from_sales_return(sales_return: str) -> str:
-	target = frappe.get_doc("Delivery Note", sales_return)
+	return _create_sales_inspection("Delivery Note", sales_return)
+
+
+@frappe.whitelist(methods=["POST"])
+def create_return_inspection_from_sales_invoice(sales_invoice: str) -> str:
+	return _create_sales_inspection("Sales Invoice", sales_invoice)
+
+
+def _create_sales_inspection(kind, name):
+	target = frappe.get_doc(kind, name)
+	field = "sales_return_invoice" if kind == "Sales Invoice" else "sales_return"
+	row_field = "sales_invoice_item" if kind == "Sales Invoice" else "delivery_note_item"
 	require_document_permission(target, "read")
 	require_doctype_permission("Return Inspection", "create")
+	frappe.db.get_value(kind, name, "name", for_update=True)
+	if kind == "Sales Invoice" and not target.update_stock:
+		frappe.throw(_("Inspect a stock-updating credit note."))
 	if target.docstatus != 1 or not target.is_return:
 		frappe.throw(_("Submit Sales Return {0} before inspection.").format(target.name))
 	request_name = target.vuna_return_request
 	if not request_name:
 		frappe.throw(_("Sales Return {0} must be linked to a Return Request.").format(target.name))
-	existing = frappe.db.get_value(
-		"Return Inspection", {"sales_return": target.name, "docstatus": ["!=", 2]}, "name"
-	)
+	existing = frappe.db.get_value("Return Inspection", {field: target.name, "docstatus": ["!=", 2]}, "name")
 	if existing:
 		return existing
 	warehouses = {row.warehouse for row in target.items if row.warehouse}
 	if len(warehouses) != 1:
 		frappe.throw(_("All Sales Return rows must use one quarantine warehouse before inspection."))
 	inspection = frappe.new_doc("Return Inspection")
-	inspection.inspection_required = frappe.db.get_single_value(
-		"Transport Settings", "require_quality_inspection_for_return_inspection"
-	)
 	inspection.update(
 		{
-			"sales_return": target.name,
+			field: target.name,
 			"return_request": request_name,
 			"company": target.company,
 			"customer": target.customer,
@@ -334,21 +393,24 @@ def create_return_inspection_from_sales_return(sales_return: str) -> str:
 	for item in target.items:
 		if flt(item.stock_qty) >= 0:
 			continue
-		inspection.append(
-			"results",
-			{
-				"delivery_note_item": item.name,
-				"item_code": item.item_code,
-				"received_stock_qty": abs(flt(item.stock_qty)),
-				"inspection_qty": abs(flt(item.stock_qty)),
-				"stock_uom": item.stock_uom,
-				"serial_and_batch_bundle": item.serial_and_batch_bundle,
-				"result": "Accepted",
-				"target_warehouse": None,
-				"batch_no": item.batch_no,
-				"serial_no": item.serial_no,
-			},
-		)
+		from vuna_transport.services.execution.multi_source_return_service import _identities
+
+		for batch, identity in _identities(item).items():
+			inspection.append(
+				"results",
+				{
+					row_field: item.name,
+					"item_code": item.item_code,
+					"received_stock_qty": abs(flt(item.stock_qty)),
+					"inspection_qty": identity["stock_qty"],
+					"stock_uom": item.stock_uom,
+					"serial_and_batch_bundle": item.serial_and_batch_bundle,
+					"result": "Accepted",
+					"target_warehouse": None,
+					"batch_no": batch or None,
+					"serial_no": "\n".join(identity["serials"]),
+				},
+			)
 	inspection.insert()
 	return inspection.name
 
@@ -433,7 +495,7 @@ def get_sales_return_inspection_batch_query(
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def create_return_stock_entry(return_inspection: str) -> str:
 	frappe.db.get_value("Return Inspection", return_inspection, "name", for_update=True)
 	inspection = frappe.get_doc("Return Inspection", return_inspection)
@@ -452,7 +514,7 @@ def create_return_stock_entry(return_inspection: str) -> str:
 
 	grouped = defaultdict(float)
 	for row in inspection.results:
-		key = (row.item_code, row.target_warehouse, row.stock_uom)
+		key = (row.item_code, row.target_warehouse, row.stock_uom, row.batch_no, row.serial_no or "")
 		grouped[key] += flt(row.inspection_qty)
 
 	entry = frappe.new_doc("Stock Entry")
@@ -463,7 +525,7 @@ def create_return_stock_entry(return_inspection: str) -> str:
 			"purpose": "Material Transfer",
 		}
 	)
-	for (item_code, target_warehouse, stock_uom), quantity in grouped.items():
+	for (item_code, target_warehouse, stock_uom, batch, serials), quantity in grouped.items():
 		entry.append(
 			"items",
 			{
@@ -475,7 +537,9 @@ def create_return_stock_entry(return_inspection: str) -> str:
 				"uom": stock_uom,
 				"stock_uom": stock_uom,
 				"conversion_factor": 1,
-				"use_serial_batch_fields": 0,
+				"use_serial_batch_fields": 1,
+				"batch_no": batch,
+				"serial_no": serials,
 			},
 		)
 	entry.insert()

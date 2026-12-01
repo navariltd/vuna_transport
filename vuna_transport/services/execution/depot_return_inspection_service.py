@@ -33,7 +33,9 @@ def receipt_sources(stock, request_name=None, required=True):
 		request = frappe.get_doc("Return Request", parent)
 		if request.docstatus != 1 or request.return_context != "Depot" or request.company != stock.company:
 			continue
-		if row.t_warehouse != request.return_warehouse:
+		if row.t_warehouse != request.return_warehouse and not (
+			stock.get("vuna_transport_proof") and stock.get("vuna_return_request") == request.name
+		):
 			continue
 		if stock.get("vuna_return_request") != request.name:
 			# Ordinary End Transit rows inherit lineage through their actual
@@ -114,9 +116,6 @@ def create_inspection(receiving_stock_entry: str, return_request: str | None = N
 	):
 		return existing
 	inspection = frappe.new_doc("Return Inspection")
-	inspection.inspection_required = frappe.db.get_single_value(
-		"Transport Settings", "require_quality_inspection_for_return_inspection"
-	)
 	inspection.update(
 		{
 			"receiving_stock_entry": stock.name,
@@ -173,12 +172,9 @@ def validate_inspection(inspection):
 	):
 		frappe.throw(_("This receipt already has an active inspection for this Return Request."))
 	options = {(row.name, row.batch_no or ""): row for row in sources}
-	totals, used_serials, used_qi = defaultdict(float), set(), set()
+	totals, used_serials = defaultdict(float), set()
 	accepted = rejected = 0
 	precision = frappe.get_precision("Return Inspection Result", "inspection_qty")
-	from vuna_transport.services.execution.return_inspection_quality_service import (
-		validate_result_quality_inspection,
-	)
 
 	for row in inspection.results:
 		key = (row.stock_entry_detail, row.batch_no or "")
@@ -229,7 +225,6 @@ def validate_inspection(inspection):
 		row.stock_entry_detail, row.return_request_item = source.name, source.return_request_item
 		row.stock_uom, row.received_stock_qty = source.stock_uom, source.stock_qty
 		row.serial_and_batch_bundle = source.serial_and_batch_bundle
-		validate_result_quality_inspection(inspection, row, used_qi)
 		totals[key] += qty
 		if row.result == "Accepted":
 			accepted += qty
