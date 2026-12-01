@@ -93,6 +93,11 @@ def validate_stop(request, trip, stop_name):
 	if request.return_context != "Depot":
 		if not request.customer or request.customer != context["customer"]:
 			frappe.throw(_("The pickup stop must belong to the Return Request customer."))
+		if len(request.get("source_documents") or []) > 1 and (
+			not request.get("pickup_address")
+			or frappe.get_doc("Delivery Stop", stop_name).address != request.pickup_address
+		):
+			frappe.throw(_("Choose the stop at the confirmed Customer Pickup Address."))
 	else:
 		if not _matches_depot(context, _source_warehouse(request)):
 			frappe.throw(_("The pickup stop must identify the depot holding these returned goods."))
@@ -119,6 +124,8 @@ def _matching_stops(request, trip):
 			if not _matches_depot(stop_context(trip, stop.name, allow_empty=True), source):
 				continue
 		elif not request.customer or stop.customer != request.customer:
+			continue
+		elif len(request.get("source_documents") or []) > 1 and stop.address != request.get("pickup_address"):
 			continue
 		party = source or stop.customer or stop.address
 		label = f"{stop.idx}. {party}"

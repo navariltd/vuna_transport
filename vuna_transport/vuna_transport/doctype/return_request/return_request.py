@@ -22,11 +22,63 @@ class ReturnRequest(Document):
 			)
 
 	def validate(self):
+		from vuna_transport.services.execution.return_reference_service import (
+			apply_legacy_reference_metadata,
+			guard_phase_one_sources,
+		)
+
+		if (
+			(self.docstatus == 0 or len(self.get("source_documents") or []) > 1)
+			and self.get("source_documents")
+			and not self.get("proof_of_delivery")
+			and not self.get("shipment_diversion")
+		):
+			from vuna_transport.services.execution.return_source_items_service import validate_source_draft
+
+			validate_source_draft(self)
+			return
+		guard_phase_one_sources(self)
+		if (
+			self.docstatus == 1
+			and self.get("source_documents")
+			and not self.get("proof_of_delivery")
+			and not self.get("shipment_diversion")
+		):
+			from vuna_transport.services.execution.return_source_items_service import (
+				prepare_single_source_submission,
+			)
+
+			prepare_single_source_submission(self)
 		validate_return_request(self)
+		apply_legacy_reference_metadata(self)
+
+	@frappe.whitelist(methods=["POST"])
+	def get_items(self):
+		from vuna_transport.services.execution.return_source_items_service import populate_source_items
+
+		return populate_source_items(self)
 
 	def before_update_after_submit(self):
 		from vuna_transport.services.demand.delivery_method_service import validate_source_delivery_method
+		from vuna_transport.services.execution.multi_source_return_service import (
+			is_multi_source,
+			refresh_document_index,
+			validate_approved_sources,
+		)
+		from vuna_transport.services.execution.return_reference_service import (
+			apply_legacy_reference_metadata,
+			guard_phase_one_sources,
+		)
 
+		if is_multi_source(self) or is_multi_source(self.get_doc_before_save()):
+			from vuna_transport.services.execution.return_followup_service import restore_source_decisions
+
+			validate_approved_sources(self)
+			restore_source_decisions(self)
+			validate_source_delivery_method(self)
+			refresh_document_index(self)
+			return
+		guard_phase_one_sources(self)
 		previous = self.get_doc_before_save()
 		if previous:
 			approved = {row.name: row for row in previous.items}
@@ -39,14 +91,14 @@ class ReturnRequest(Document):
 						_("The UOM and conversion factor cannot change after Return Request submission.")
 					)
 		validate_source_delivery_method(self)
-
-	def before_submit(self):
-		for row in self.items:
-			if not row.return_reason:
-				frappe.throw(_("Item Return Reason is required for {0}.").format(row.item_code))
+		apply_legacy_reference_metadata(self)
 
 	def on_submit(self):
 		recalculate_return_request(self.name)
+		from vuna_transport.services.execution.multi_source_return_service import is_multi_source
+
+		if is_multi_source(self) and self.return_context != "Depot":
+			return
 		if self.return_context == "Depot":
 			if self.get("shipment_diversion") and frappe.db.exists(
 				"Stock Entry", {"vuna_return_request": self.name, "docstatus": 1}
@@ -61,6 +113,13 @@ class ReturnRequest(Document):
 			automatically_create_from_source(self)
 
 	def before_cancel(self):
+		from vuna_transport.services.execution.multi_source_return_service import (
+			guard_request_cancellation,
+			is_multi_source,
+		)
+
+		if is_multi_source(self):
+			guard_request_cancellation(self)
 		from vuna_transport.services.execution.direct_return_pickup_service import guard_return_cancellation
 
 		guard_return_cancellation(self)

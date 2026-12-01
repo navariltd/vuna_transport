@@ -23,12 +23,114 @@ def after_install():
 	from vuna_transport.services.execution.driver_stock_policy import initialize_driver_stock_policy
 
 	ensure_item_transport_requirement()
+	ensure_sales_invoice_return_reference()
 	ensure_transport_uoms()
 	normalize_transport_cost_natures()
 	ensure_transport_demand_sources()
 	ensure_dispatch_scan_roles()
 	ensure_delivery_methods()
 	initialize_driver_stock_policy()
+
+
+def ensure_sales_invoice_return_reference():
+	"""Install only the return backlink, preserving other invoice customizations."""
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	create_custom_fields(
+		{
+			"Sales Invoice": [
+				{
+					"fieldname": "vuna_return_request",
+					"fieldtype": "Link",
+					"label": "Return Request",
+					"options": "Return Request",
+					"read_only": 1,
+					"no_copy": 1,
+					"depends_on": "eval:doc.is_return",
+					"insert_after": "return_against",
+					"module": "Vuna Transport",
+				}
+			]
+		},
+		ignore_validate=True,
+	)
+	ensure_return_followup_fields()
+
+
+def ensure_return_followup_fields():
+	"""Source-specific, read-only provenance on commercial follow-up documents."""
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	fields = {}
+	for kind in ("Sales Invoice", "Sales Order", "Payment Entry", "Stock Entry"):
+		fields[kind] = [
+			{
+				"fieldname": "vuna_return_source_type",
+				"fieldtype": "Select",
+				"label": "Return Source Type",
+				"options": "\nDelivery Note\nSales Invoice\nStock Entry",
+				"read_only": 1,
+				"no_copy": 1,
+				"hidden": 1,
+				"module": "Vuna Transport",
+			},
+			{
+				"fieldname": "vuna_return_source",
+				"fieldtype": "Dynamic Link",
+				"label": "Original Return Source",
+				"options": "vuna_return_source_type",
+				"read_only": 1,
+				"no_copy": 1,
+				"depends_on": "eval:doc.vuna_return_request",
+				"module": "Vuna Transport",
+			},
+		]
+		if kind in ("Sales Order", "Payment Entry"):
+			fields[kind].append(
+				{
+					"fieldname": "vuna_return_request",
+					"fieldtype": "Link",
+					"label": "Return Request",
+					"options": "Return Request",
+					"read_only": 1,
+					"no_copy": 1,
+					"module": "Vuna Transport",
+				}
+			)
+	fields["Sales Invoice"].append(
+		{
+			"fieldname": "vuna_return_purpose",
+			"fieldtype": "Select",
+			"label": "Return Purpose",
+			"options": "\nPhysical Return\nCredit",
+			"read_only": 1,
+			"no_copy": 1,
+			"module": "Vuna Transport",
+		}
+	)
+	fields["Payment Entry"].append(
+		{
+			"fieldname": "vuna_return_credit_note",
+			"fieldtype": "Link",
+			"label": "Return Credit Note",
+			"options": "Sales Invoice",
+			"read_only": 1,
+			"no_copy": 1,
+			"module": "Vuna Transport",
+		}
+	)
+	fields["Sales Order Item"] = [
+		{
+			"fieldname": "vuna_return_request_item",
+			"fieldtype": "Data",
+			"label": "Return Request Item",
+			"read_only": 1,
+			"no_copy": 1,
+			"hidden": 1,
+			"module": "Vuna Transport",
+		}
+	]
+	create_custom_fields(fields, ignore_validate=True)
 
 
 def ensure_item_transport_requirement():

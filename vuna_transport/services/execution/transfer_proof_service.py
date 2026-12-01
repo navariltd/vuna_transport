@@ -336,6 +336,14 @@ def derive_transfer_status(task):
 			},
 		)
 		return "Failed" if proof.outcome == "Failed" and not depot_receipt else "Awaiting Stock Posting"
+	from vuna_transport.services.execution.multi_return_receiving_service import (
+		receiving_complete,
+		request_for_proof,
+	)
+
+	full_proof = frappe.get_doc("Proof of Delivery", proof.name)
+	if request_for_proof(full_proof) and not receiving_complete(full_proof):
+		return "Awaiting Stock Posting"
 	return "Completed" if proof.outcome == "Completed" else "Completed with Variance"
 
 
@@ -354,16 +362,25 @@ def guard_proof_cancellation(doc):
 		frappe.throw(_("Cancel or delete the linked End Transit Stock Entry before cancelling its proof."))
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def make_receipt_stock_entry(source_name: str):
 	"""ERPNext mapping pattern, with proof quantities applied before bundle creation."""
 	require_doctype_permission("Stock Entry", "create")
 	proof = frappe.get_doc("Proof of Delivery", source_name)
 	require_document_permission(proof)
+	from vuna_transport.services.execution.multi_return_receiving_service import (
+		prepare_receipts,
+		request_for_proof,
+	)
+
+	if request_for_proof(proof):
+		return prepare_receipts(proof)[0]
 	return _make_receipt_stock_entry(proof)
 
 
-def _make_receipt_stock_entry(proof, check_permissions=True, allow_draft_proof=False):
+def _make_receipt_stock_entry(
+	proof, check_permissions=True, allow_draft_proof=False, ignore_existing=False, defer_bundles=False
+):
 	task = _lock_task(proof.transport_trip_task)
 	_trip, stock = proof_context(task)
 	if check_permissions:
@@ -374,8 +391,10 @@ def _make_receipt_stock_entry(proof, check_permissions=True, allow_draft_proof=F
 		or not receipt_groups(proof)
 	):
 		frappe.throw(_("Submit a receipt proof with positive received quantities first."))
-	if existing := frappe.db.get_value(
-		"Stock Entry", {"vuna_transport_proof": proof.name, "docstatus": ["!=", 2]}, "name"
+	if not ignore_existing and (
+		existing := frappe.db.get_value(
+			"Stock Entry", {"vuna_transport_proof": proof.name, "docstatus": ["!=", 2]}, "name"
+		)
 	):
 		entry = frappe.get_doc("Stock Entry", existing)
 		if check_permissions:
@@ -431,6 +450,10 @@ def _make_receipt_stock_entry(proof, check_permissions=True, allow_draft_proof=F
 		row.quality_inspection = None
 		row.use_serial_batch_fields = 0
 		entry.append("items", row)
+		if defer_bundles:
+			row.use_serial_batch_fields = 1
+			row.batch_no, row.serial_no = result.batch_no, group.serial_no
+			continue
 		if sources[result.source_row].serial_and_batch_bundle or result.batch_no or group.serial_no:
 			if not check_permissions:
 				# Use a standard bundle with exact, already-validated identities.
@@ -505,6 +528,13 @@ def submit_receipt_stock_from_pod(proof):
 		or not receipt_groups(proof)
 	):
 		return
+	from vuna_transport.services.execution.multi_return_receiving_service import (
+		post_receipts,
+		request_for_proof,
+	)
+
+	if request_for_proof(proof):
+		return post_receipts(proof)
 	entry = _make_receipt_stock_entry(proof, check_permissions=False)
 	if entry.docstatus == 1:
 		return entry.name
@@ -525,6 +555,14 @@ def validate_receipt_stock_entry(doc, method=None):
 	_lock_task(proof.transport_trip_task)
 	if not doc.flags.ignore_permissions:
 		require_document_permission(proof)
+	from vuna_transport.services.execution.multi_return_receiving_service import (
+		request_for_proof,
+		validate_receipt,
+	)
+
+	if request := request_for_proof(proof):
+		validate_receipt(doc, proof, request)
+		return
 	if (
 		(proof.docstatus != 1 and not (proof.docstatus == 0 and doc.docstatus == 0))
 		or proof.proof_type != "Transfer Receipt"

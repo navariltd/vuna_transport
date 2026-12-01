@@ -65,6 +65,7 @@ function fixture(values = {}) {
     frappe,
     calls,
     context,
+    events,
     change: () =>
       events["Return Request Item"].uom(frm, "Return Request Item", "RRI"),
   };
@@ -149,29 +150,75 @@ test("UOM is editable in draft but conversion factor remains server-owned", () =
   assert.equal(factor.read_only, 1);
 });
 
-test("reopening item selection preserves an existing piece-based return", () => {
+test("Get Items uses the inline document action without clearing an existing piece-based return", async () => {
   const state = fixture({ conversion_factor: 1, requested_return_qty: 5 });
-  let configuration;
-  state.frappe.ui.Dialog = class {
-    constructor(options) {
-      configuration = options;
-    }
-    show() {}
+  const calls = [];
+  state.frm.call = async (options) => {
+    calls.push(options);
+    return { message: 0 };
   };
-  state.context.show_returnable_items_dialog(state.frm, [
-    {
-      delivery_note_item: "DNI",
-      uom: "Carton",
-      stock_uom: "Pcs",
-      conversion_factor: 12,
-      requested_return_qty: 2,
-      delivered_qty: 2,
-    },
-  ]);
-  const row = configuration.fields[0].data[0];
-  assert.equal(row.uom, "Pcs");
-  assert.equal(row.conversion_factor, 1);
-  assert.equal(row.requested_return_qty, 5);
-  assert.equal(row.available_return_qty, 24);
-  assert.equal(row.delivered_qty, 24);
+  state.frm.refresh_fields = () => {};
+  state.frm.dirty = () => {};
+  state.frappe.show_alert = () => {};
+  await state.events["Return Request"].get_items(state.frm);
+  assert.equal(calls[0].method, "get_items");
+  assert.equal(calls[0].doc, state.frm.doc);
+  assert.equal(state.frm.doc.items[0], state.row);
+  assert.equal(state.row.uom, "Pcs");
+  assert.equal(state.row.requested_return_qty, 5);
+});
+
+test("Get Items is a Button field alongside source documents, not a toolbar action", () => {
+  const root = path.join(
+    __dirname,
+    "../vuna_transport/doctype/return_request/"
+  );
+  const metadata = JSON.parse(
+    fs.readFileSync(path.join(root, "return_request.json"), "utf8")
+  );
+  assert.equal(
+    metadata.fields.find((field) => field.fieldname === "get_items").fieldtype,
+    "Button"
+  );
+  assert.ok(
+    metadata.field_order.indexOf("source_documents") <
+      metadata.field_order.indexOf("get_items")
+  );
+  assert.ok(
+    metadata.field_order.indexOf("get_items") <
+      metadata.field_order.indexOf("items")
+  );
+  const script = fs.readFileSync(path.join(root, "return_request.js"), "utf8");
+  assert.ok(!script.includes('__("Get Delivered Items")'));
+  assert.ok(!script.includes('__("Get Received Items")'));
+});
+
+test("source-specific document creation keeps users on the request with review links", async () => {
+  const state = fixture();
+  let reloaded = false;
+  state.frm.doc.name = "RR-1";
+  state.frm.is_dirty = () => false;
+  state.frm.reload_doc = async () => {
+    reloaded = true;
+  };
+  state.frappe.show_alert = () => {};
+  await state.events["Return Request"].create_return_documents(state.frm);
+  assert.equal(
+    state.calls[0].method,
+    "vuna_transport.services.execution.multi_source_return_service.create_return_documents"
+  );
+  assert.equal(state.calls[0].args.return_request, "RR-1");
+  assert.equal(reloaded, true);
+});
+
+test("document creation never submits unsaved return edits", async () => {
+  const state = fixture();
+  state.frm.is_dirty = () => true;
+  let message;
+  state.frappe.msgprint = (value) => {
+    message = value;
+  };
+  await state.events["Return Request"].create_return_documents(state.frm);
+  assert.equal(state.calls.length, 0);
+  assert.match(message, /Save your changes/);
 });

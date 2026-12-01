@@ -541,6 +541,85 @@ test("expanded item rows use transaction UOM, visible selectors and labelled qua
   assert.doesNotMatch(html, /<span>Item<\/span><\/label>/);
 });
 
+test("a multi-item demand explains fully bundled rows while keeping remaining items selectable", () => {
+  const { result } = selectionController();
+  const html = result.render_item_table({
+    name: "TD-MULTI",
+    items: [
+      {
+        name: "FULL",
+        item_code: "Milk",
+        transport_quantity: 5,
+        available_quantity: 0,
+        reserved_quantity: 2,
+        allocated_quantity: 3,
+        uom: "Carton",
+      },
+      {
+        name: "OPEN",
+        item_code: "Cream",
+        transport_quantity: 4,
+        available_quantity: 2,
+        reserved_quantity: 0,
+        allocated_quantity: 2,
+        uom: "Carton",
+      },
+    ],
+  });
+  const full = html.slice(
+    html.indexOf('data-item="FULL"'),
+    html.indexOf('data-item="OPEN"')
+  );
+  assert.match(full, /Fully Bundled/);
+  assert.match(full, /already included in Transport Loads/);
+  assert.match(full, /disabled/);
+  assert.doesNotMatch(full, /dp-allocation-qty/);
+  const open = html.slice(html.indexOf('data-item="OPEN"'));
+  assert.doesNotMatch(open, /Fully Bundled|No Remaining Quantity|disabled/);
+  assert.match(open, /dp-allocation-qty/);
+  assert.match(open, /max="2"/);
+});
+
+test("zero quantity without evidence of full bundling does not claim the item was bundled", () => {
+  const { result } = selectionController();
+  const html = result.render_item_table({
+    name: "TD",
+    items: [
+      {
+        name: "ITEM",
+        item_code: "Milk",
+        transport_quantity: 5,
+        available_quantity: 0,
+        reserved_quantity: 0,
+        allocated_quantity: 0,
+        uom: "Carton",
+      },
+    ],
+  });
+  assert.match(html, /No Remaining Quantity/);
+  assert.doesNotMatch(html, /Fully Bundled|dp-allocation-qty/);
+});
+
+test("an item reserved entirely in draft loads is visibly fully bundled", () => {
+  const { result } = selectionController();
+  const html = result.render_item_table({
+    name: "TD",
+    items: [
+      {
+        name: "ITEM",
+        item_code: "Milk",
+        transport_quantity: 2,
+        available_quantity: 0,
+        reserved_quantity: 2,
+        allocated_quantity: 0,
+        uom: "Carton",
+      },
+    ],
+  });
+  assert.match(html, /Fully Bundled/);
+  assert.match(html, /dp-bundling-status/);
+});
+
 test("customer demand renders item rows immediately without an Items expander", () => {
   const { result } = selectionController();
   let html;

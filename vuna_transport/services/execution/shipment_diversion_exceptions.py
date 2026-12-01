@@ -290,7 +290,8 @@ def create_rejection_request(doc, proof):
 				"batch_no": row.batch_no,
 				"serial_no": group.serial_no,
 				"source_bundle": row.source_bundle,
-				"return_reason": row.rejection_reason_remarks or row.rejection_reason or proof.remarks,
+				"return_reason": row.rejection_reason,
+				"return_reason_notes": row.rejection_reason_remarks or proof.remarks,
 			},
 		)
 	request.insert(ignore_permissions=True)

@@ -22,6 +22,12 @@ class ReturnQualityInspectionMixin:
 		return super().validate_inspection_required()
 
 	def _is_vuna_return_inspection(self):
+		if self.reference_type == "Sales Invoice" and self.reference_name:
+			return bool(
+				frappe.db.exists(
+					"Return Inspection", {"sales_return_invoice": self.reference_name, "docstatus": ["!=", 2]}
+				)
+			)
 		if self.reference_type == "Stock Entry" and self.reference_name:
 			return bool(
 				frappe.db.exists(

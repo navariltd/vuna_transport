@@ -199,7 +199,7 @@ class TestReturnV2Service(UnitTestCase):
 	@patch("vuna_transport.services.execution.return_v2_service._validate_rejected_warehouse")
 	@patch("vuna_transport.services.execution.return_v2_service.require_document_permission")
 	@patch("vuna_transport.services.execution.return_v2_service.frappe.get_doc")
-	def test_enabled_quality_inspection_setting_requires_one_qi_per_result_group(
+	def test_retired_quality_inspection_setting_does_not_require_another_inspection(
 		self,
 		get_doc,
 		_require_document_permission,
@@ -247,5 +247,9 @@ class TestReturnV2Service(UnitTestCase):
 			],
 		)
 
-		with self.assertRaisesRegex(ValidationError, "Quality Inspection is required"):
+		inspection.inspection_required = 1
+		with patch("vuna_transport.services.execution.return_v2_service.validate_uom_is_integer"):
 			validate_return_inspection(inspection)
+		self.assertEqual(inspection.accepted_stock_qty, 20)
+		self.assertEqual(inspection.inspection_required, 0)
+		_get_single_value.assert_not_called()

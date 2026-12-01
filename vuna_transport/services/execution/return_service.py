@@ -191,6 +191,12 @@ def _validate_items(request, source, source_type):
 		row.item_code = source_item.item_code
 		row.item_name = source_item.item_name
 		configure_return_uom(row, source_item)
+		if source_type == "Sales Invoice":
+			source_batches = get_delivery_note_item_batches(source_item)
+			if row.batch_no and row.batch_no not in source_batches:
+				frappe.throw(_("The return batch must belong to its original Sales Invoice item."))
+			if len(source_batches) == 1:
+				row.batch_no = source_batches[0]
 		if source_type == "Delivery Note":
 			allocation = (
 				frappe.db.get_value(
@@ -257,12 +263,6 @@ def _validate_items(request, source, source_type):
 		if accepted + rejected > requested:
 			frappe.throw(
 				_("Inspection quantities cannot exceed expected return quantity for {0}.").format(
-					row.item_code
-				)
-			)
-		if request.docstatus == 1 and not row.return_reason:
-			frappe.throw(
-				_("Item Return Reason is required for {0} before submitting the Return Request.").format(
 					row.item_code
 				)
 			)
@@ -354,6 +354,10 @@ def _get_source_sales_invoices(delivery_note):
 
 def get_return_request_state(request):
 	"""Derive return progress from ERPNext documents instead of browser-maintained status."""
+	from vuna_transport.services.execution.multi_source_return_service import is_multi_source, state
+
+	if is_multi_source(request):
+		return state(request)
 	if request.get("return_context") == "Depot":
 		from vuna_transport.services.execution.depot_return_service import depot_return_state
 
@@ -526,6 +530,8 @@ def _has_completed_commercial_resolution(request):
 
 
 def _apply_return_state(request, state):
+	from vuna_transport.services.execution.multi_source_return_service import is_multi_source
+
 	request.status = state["status"]
 	request.expected_return_qty = state["expected_return_qty"]
 	request.returned_qty = state["returned_qty"]
@@ -545,10 +551,15 @@ def _apply_return_state(request, state):
 			- (flt(row.diverted_qty) if request.get("return_context") == "Depot" else 0),
 			0,
 		)
-		if request.get("return_context") == "Depot":
+		if request.get("return_context") == "Depot" or is_multi_source(request):
 			factor = flt(row.conversion_factor) or 1
-			row.accepted_return_qty = state.get("accepted_by_item", {}).get(row.name, 0) / factor
-			row.rejected_return_qty = state.get("rejected_by_item", {}).get(row.name, 0) / factor
+			key = (
+				row.name
+				if request.get("return_context") == "Depot"
+				else row.delivery_note_item or row.sales_invoice_item
+			)
+			row.accepted_return_qty = state.get("accepted_by_item", {}).get(key, 0) / factor
+			row.rejected_return_qty = state.get("rejected_by_item", {}).get(key, 0) / factor
 
 
 def recalculate_return_request(return_request):
@@ -556,6 +567,11 @@ def recalculate_return_request(return_request):
 	if not return_request or not frappe.db.exists("Return Request", return_request):
 		return None
 	request = frappe.get_doc("Return Request", return_request)
+	from vuna_transport.services.execution.multi_source_return_service import (
+		is_multi_source,
+		refresh_document_index,
+	)
+
 	state = get_return_request_state(request)
 	_apply_return_state(request, state)
 	frappe.db.set_value(
@@ -576,7 +592,7 @@ def recalculate_return_request(return_request):
 			"remaining_qty": row.remaining_qty,
 			"diverted_qty": row.diverted_qty,
 		}
-		if request.get("return_context") == "Depot":
+		if request.get("return_context") == "Depot" or is_multi_source(request):
 			values.update(
 				accepted_return_qty=row.accepted_return_qty, rejected_return_qty=row.rejected_return_qty
 			)
@@ -586,6 +602,18 @@ def recalculate_return_request(return_request):
 			values,
 			update_modified=False,
 		)
+	if is_multi_source(request):
+		from vuna_transport.services.execution.return_followup_service import source_commercial_complete
+
+		refresh_document_index(request, persist=True)
+		for source in request.source_documents:
+			frappe.db.set_value(
+				"Return Request Source",
+				source.name,
+				"commercial_status",
+				"Completed" if source_commercial_complete(request, source) else "Pending",
+				update_modified=False,
+			)
 	return state
 
 
@@ -660,7 +688,7 @@ def _remaining_returnable_quantity(doctype, reference_field, request_field, refe
 	# Link by each posted document's request, not just the latest forward link:
 	# V2 can receive one approved request over several partial Sales Returns.
 	posted_by_request = defaultdict(float)
-	if posted and doctype == "Delivery Note":
+	if posted:
 		for row in frappe.get_all(
 			doctype, filters={"name": ["in", list(posted)]}, fields=["name", "vuna_return_request"]
 		):
@@ -815,6 +843,7 @@ def create_return_request_from_delivery_note(delivery_note: str):
 			"delivery_address": source.shipping_address_name,
 			"return_source": "Customer Return",
 			"initiated_by": "Customer",
+			"delivery_method": "Return Collection",
 			"return_warehouse": _default_return_warehouse(source.name),
 		}
 	)
@@ -875,6 +904,13 @@ def create_return_stock_document(return_request: str):
 	frappe.db.sql("select name from `tabReturn Request` where name = %s for update", return_request)
 	request = frappe.get_doc("Return Request", return_request)
 	require_document_permission(request, "read")
+	from vuna_transport.services.execution.multi_source_return_service import (
+		create_return_documents,
+		is_multi_source,
+	)
+
+	if is_multi_source(request):
+		return {"documents": create_return_documents(return_request)}
 	require_company_access(request.company)
 	if request.docstatus != 1:
 		frappe.throw(_("Submit the Return Request before creating its Sales Return."))
@@ -1018,6 +1054,9 @@ def _sales_return_quantity(row, request_item, collected, source_field):
 def record_no_further_action(return_request: str, remarks: str):
 	request = frappe.get_doc("Return Request", return_request)
 	require_document_permission(request, "write")
+	from vuna_transport.services.execution.multi_source_return_service import require_single_source_workflow
+
+	require_single_source_workflow(request)
 	require_company_access(request.company)
 	state = get_return_request_state(request)
 	if state["return_docstatus"] != 1:
@@ -1042,6 +1081,9 @@ def create_replacement_sales_order(return_request: str):
 	require_doctype_permission("Sales Order", "create")
 	frappe.db.sql("select name from `tabReturn Request` where name = %s for update", return_request)
 	request = frappe.get_doc("Return Request", return_request)
+	from vuna_transport.services.execution.multi_source_return_service import require_single_source_workflow
+
+	require_single_source_workflow(request)
 	require_document_permission(request, "write")
 	require_company_access(request.company)
 	state = get_return_request_state(request)
@@ -1138,6 +1180,11 @@ def validate_linked_sales_return_submission(doc, method=None):
 	if not return_request:
 		return
 	request = frappe.get_doc("Return Request", return_request)
+	from vuna_transport.services.execution.multi_source_return_service import is_multi_source, validate_target
+
+	if is_multi_source(request):
+		validate_target(doc, request)
+		return
 	require_company_access(request.company)
 	_map_split_sales_return_rows(request, doc)
 	outcomes = _get_sales_return_outcomes(request, doc)
@@ -1156,6 +1203,13 @@ def validate_linked_sales_invoice_credit_note_submission(doc, method=None):
 	"""Keep a direct stock-invoice credit note within its Return Request quantity."""
 	if not doc.is_return:
 		return
+	from vuna_transport.services.execution.multi_source_return_service import is_multi_source, validate_target
+
+	if doc.get("vuna_return_request"):
+		request = frappe.get_doc("Return Request", doc.vuna_return_request)
+		if is_multi_source(request):
+			validate_target(doc, request)
+			return
 	return_request = frappe.db.get_value("Return Request", {"credit_note": doc.name, "docstatus": 1}, "name")
 	if not return_request:
 		return
@@ -1301,6 +1355,11 @@ def validate_sales_return_request_link(doc, method=None):
 		return
 
 	request = frappe.get_doc("Return Request", doc.vuna_return_request)
+	from vuna_transport.services.execution.multi_source_return_service import is_multi_source, validate_target
+
+	if is_multi_source(request):
+		validate_target(doc, request)
+		return
 	require_document_permission(request, "read")
 	if request.docstatus != 1:
 		frappe.throw(_("Return Request {0} must be submitted.").format(request.name))
@@ -1621,6 +1680,13 @@ def _get_return_request_item_for_quality_inspection(doc):
 
 
 def sync_return_request_from_commercial_document(doc, method=None):
+	from vuna_transport.services.execution.multi_source_return_service import is_multi_source, sync_document
+
+	if getattr(doc, "vuna_return_request", None):
+		request = frappe.get_doc("Return Request", doc.vuna_return_request)
+		if is_multi_source(request):
+			sync_document(doc)
+			return
 	if doc.doctype == "Sales Invoice" and getattr(doc, "is_return", False):
 		return_request = _get_return_request_from_sales_return_credit_note(doc)
 		if return_request:
@@ -1726,6 +1792,7 @@ def create_return_request_from_pod(proof_of_delivery: str):
 				"conversion_factor": flt(delivery_note_item.conversion_factor) or 1,
 				"batch_no": row.batch_no or get_single_delivery_note_item_batch(delivery_note_item),
 				"return_reason": _get_pod_item_return_reason(pod, row),
+				"return_reason_notes": _get_pod_item_return_reason_notes(pod, row),
 			}
 		)
 	if not request_rows:
@@ -1812,9 +1879,17 @@ def _get_pod_rejection_reasons(pod):
 
 
 def _get_pod_item_return_reason(pod, item):
-	"""Prefer the affected item's reason, then fall back to POD-level context."""
+	"""A Link must contain one coded reason, never remarks or joined names."""
 	if getattr(item, "rejection_reason", None):
 		return item.rejection_reason
-	if getattr(item, "rejection_reason_remarks", None):
-		return item.rejection_reason_remarks
-	return ", ".join(_get_pod_rejection_reasons(pod)) or pod.remarks or pod.notes
+	reasons = _get_pod_rejection_reasons(pod)
+	return reasons[0] if len(reasons) == 1 else None
+
+
+def _get_pod_item_return_reason_notes(pod, item):
+	parts = [getattr(item, "rejection_reason_remarks", None)]
+	reasons = _get_pod_rejection_reasons(pod)
+	if not getattr(item, "rejection_reason", None) and len(reasons) > 1:
+		parts.append(", ".join(reasons))
+	parts.append(getattr(pod, "remarks", None) or getattr(pod, "notes", None))
+	return "\n".join(dict.fromkeys(part for part in parts if part)) or None

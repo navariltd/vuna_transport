@@ -101,107 +101,63 @@ async function load_pickup_assignment_stops(dialog, request_name) {
 	}
 }
 
-async function select_depot_return_items(frm) {
-	if (!frm.doc.source_stock_entry || !frm.doc.source_warehouse) {
-		frappe.msgprint(__("Select the depot warehouse and its incoming Stock Entry first."));
-		return;
-	}
-	const { message: items } = await frappe.call({
-		method: "vuna_transport.services.execution.manual_depot_return_service.get_depot_return_items",
-		args: {
-			source_stock_entry: frm.doc.source_stock_entry,
-			source_warehouse: frm.doc.source_warehouse,
-		},
-	});
-	const dialog = new frappe.ui.Dialog({
-		title: __("Select Received Items to Return"),
-		size: "extra-large",
-		fields: [
-			{
-				fieldname: "items",
-				fieldtype: "Table",
-				label: __("Received Items"),
-				cannot_add_rows: true,
-				cannot_delete_rows: true,
-				data: (items || []).map((row) => ({ ...row, requested_return_qty: 0 })),
-				fields: [
-					{
-						fieldname: "item_code",
-						fieldtype: "Data",
-						label: __("Item"),
-						in_list_view: 1,
-						read_only: 1,
-					},
-					{
-						fieldname: "batch_no",
-						fieldtype: "Data",
-						label: __("Batch"),
-						in_list_view: 1,
-						read_only: 1,
-					},
-					{
-						fieldname: "delivered_qty",
-						fieldtype: "Float",
-						label: __("Originally Received"),
-						in_list_view: 1,
-						read_only: 1,
-					},
-					{
-						fieldname: "uom",
-						fieldtype: "Data",
-						label: __("UOM"),
-						in_list_view: 1,
-						read_only: 1,
-					},
-					{
-						fieldname: "requested_return_qty",
-						fieldtype: "Float",
-						label: __("Return Quantity"),
-						in_list_view: 1,
-					},
-					{
-						fieldname: "serial_no",
-						fieldtype: "Small Text",
-						label: __("Serial Numbers to Return"),
-					},
-				],
-			},
-		],
-		primary_action_label: __("Use Selected Quantities"),
-		primary_action(values) {
-			const rows = (values.items || []).filter((row) => flt(row.requested_return_qty) > 0);
-			if (!rows.length) {
-				frappe.msgprint(__("Enter at least one return quantity."));
-				return;
-			}
-			frm.clear_table("items");
-			for (const row of rows) {
-				const source = items.find(
-					(item) =>
-						item.stock_entry_detail === row.stock_entry_detail &&
-						item.batch_no === row.batch_no
-				);
-				frm.add_child("items", {
-					_return_uom: source.uom,
-					...source,
-					requested_return_qty: row.requested_return_qty,
-					serial_no: row.serial_no,
-				});
-			}
-			frm.refresh_field("items");
-			frm.dirty();
-			dialog.hide();
-		},
-	});
-	dialog.show();
-}
-
 frappe.ui.form.on("Return Request", {
 	onload(frm) {
 		frm._return_request_customer = frm.doc.customer;
 	},
 
 	setup(frm) {
+		frm.set_query("return_reason", "items", () => ({ filters: { disabled: 0 } }));
+		frm.set_query("document_type", "source_documents", (doc) => ({
+			filters: {
+				name: [
+					"in",
+					doc.return_context === "Depot"
+						? ["Stock Entry"]
+						: ["Delivery Note", "Sales Invoice"],
+				],
+			},
+		}));
+		frm.set_query("pickup_address", () => ({
+			query: "frappe.contacts.doctype.address.address.address_query",
+			filters: { link_doctype: "Customer", link_name: frm.doc.customer },
+		}));
+		frm.set_query("source_document", "source_documents", (doc, cdt, cdn) => {
+			const row = frappe.get_doc(cdt, cdn);
+			const allowed =
+				doc.return_context === "Depot"
+					? ["Stock Entry"]
+					: ["Delivery Note", "Sales Invoice"];
+			if (!allowed.includes(row.document_type)) return { filters: { name: ["=", ""] } };
+			const excluded = (doc.source_documents || [])
+				.filter(
+					(source) =>
+						source.name !== cdn &&
+						source.document_type === row.document_type &&
+						source.source_document
+				)
+				.map((source) => source.source_document);
+			if (row.document_type === "Stock Entry") {
+				return {
+					query: "vuna_transport.services.execution.manual_depot_return_service.get_depot_receipt_query",
+					filters: {
+						company: doc.company,
+						warehouse: doc.source_warehouse,
+						exclude_documents: excluded,
+					},
+				};
+			}
+			if (!doc.customer) return { filters: { name: ["=", ""] } };
+			const filters = {
+				company: doc.company,
+				customer: doc.customer,
+				docstatus: 1,
+				is_return: 0,
+			};
+			if (row.document_type === "Sales Invoice") filters.update_stock = 1;
+			if (excluded.length) filters.name = ["not in", excluded];
+			return { filters };
+		});
 		frm.set_query("uom", "items", (doc, cdt, cdn) => {
 			const [source_doctype, source_row] = return_uom_source(frappe.get_doc(cdt, cdn));
 			return {
@@ -267,8 +223,11 @@ frappe.ui.form.on("Return Request", {
 	},
 
 	refresh(frm) {
+		update_return_source_notice(frm);
+		const manualDraft =
+			frm.doc.docstatus === 0 && !frm.doc.proof_of_delivery && !frm.doc.shipment_diversion;
+		frm.toggle_display("get_items", manualDraft);
 		for (const row of frm.doc.items || []) row._return_uom = row.uom;
-		add_shipment_diversion_action(frm);
 		for (const field of [
 			"customer",
 			"delivery_note",
@@ -278,17 +237,17 @@ frappe.ui.form.on("Return Request", {
 			"return_stock_document",
 		])
 			frm.toggle_display(field, frm.doc.return_context !== "Depot");
-		if (
-			frm.doc.return_context === "Depot" &&
-			!frm.doc.proof_of_delivery &&
-			frm.doc.docstatus === 0
-		) {
-			frm.add_custom_button(
-				__("Get Received Items"),
-				() => select_depot_return_items(frm),
-				__("Actions")
-			);
+		if ((frm.doc.source_documents || []).length > 1) {
+			for (const field of [
+				"return_stock_document",
+				"credit_note",
+				"replacement_sales_order",
+				"replacement_delivery_reference",
+				"refund_payment_entry",
+			])
+				frm.toggle_display(field, false);
 		}
+		if ((frm.doc.source_documents || []).length <= 1) add_shipment_diversion_action(frm);
 		if (
 			frm.doc.docstatus === 1 &&
 			frm.perm?.[0]?.write &&
@@ -341,6 +300,10 @@ frappe.ui.form.on("Return Request", {
 				},
 				__("Actions")
 			);
+		}
+		if ((frm.doc.source_documents || []).length > 1) {
+			add_multi_source_return_actions(frm);
+			return;
 		}
 		if (frm.doc.return_context === "Depot") {
 			[
@@ -406,7 +369,6 @@ frappe.ui.form.on("Return Request", {
 		frm.ignore_doctypes_on_cancel_all = [
 			...new Set([...(frm.ignore_doctypes_on_cancel_all || []), "Proof of Delivery"]),
 		];
-		add_get_delivered_items_button(frm);
 		if (frm.is_new()) return;
 		if (frm.doc.process_version === "Custody and Inspection") {
 			add_v2_return_actions(frm);
@@ -446,8 +408,140 @@ frappe.ui.form.on("Return Request", {
 		}
 	},
 
-	delivery_note(frm) {
-		add_get_delivered_items_button(frm);
+	async get_items(frm) {
+		const { message: added } = await frm.call({
+			doc: frm.doc,
+			method: "get_items",
+			freeze: true,
+			freeze_message: __("Loading returnable items..."),
+		});
+		frm.refresh_fields();
+		update_return_source_notice(frm);
+		frm.dirty();
+		frappe.show_alert({
+			message: added
+				? __("{0} return item(s) added", [added])
+				: __("No new returnable items. Your existing items are unchanged."),
+			indicator: "green",
+		});
+	},
+
+	async create_return_documents(frm) {
+		if (frm.is_dirty()) {
+			frappe.msgprint(__("Save your changes before creating return documents."));
+			return;
+		}
+		const { message: documents } = await frappe.call({
+			method: "vuna_transport.services.execution.multi_source_return_service.create_return_documents",
+			args: { return_request: frm.doc.name },
+			freeze: true,
+			freeze_message: __("Preparing source-specific return drafts..."),
+		});
+		await frm.reload_doc();
+		frappe.show_alert({
+			message: documents?.length
+				? __("{0} return draft(s) ready. Review them under Return Documents.", [
+						documents.length,
+				  ])
+				: __("All approved return quantities already have submitted return documents."),
+			indicator: "green",
+		});
+	},
+
+	async create_return_inspections(frm) {
+		if (frm.is_dirty()) return frappe.msgprint(__("Save the Return Request first."));
+		const { message: documents } = await frappe.call({
+			method: "vuna_transport.services.execution.return_followup_service.create_inspections",
+			args: { return_request: frm.doc.name },
+			freeze: true,
+		});
+		await frm.reload_doc();
+		frappe.show_alert({
+			message: __("{0} inspection draft(s) ready under Return Documents.", [
+				documents?.length || 0,
+			]),
+			indicator: "green",
+		});
+	},
+
+	resolve_return_source(frm) {
+		if (frm.is_dirty()) return frappe.msgprint(__("Save the Return Request first."));
+		const dialog = new frappe.ui.Dialog({
+			title: __("Resolve a Return Source"),
+			fields: [
+				{
+					fieldname: "source",
+					fieldtype: "Select",
+					label: __("Original Source"),
+					reqd: 1,
+					options: (frm.doc.source_documents || []).map((row) => ({
+						value: row.name,
+						label: `${row.source_document} · ${__(
+							row.commercial_resolution || "Pending"
+						)}`,
+					})),
+				},
+				{
+					fieldname: "action",
+					fieldtype: "Select",
+					label: __("Commercial Decision"),
+					reqd: 1,
+					options: [
+						"",
+						"Credit Customer",
+						"Replacement",
+						"Refund",
+						"No Further Action",
+					].map((value) => ({ value, label: __(value) })),
+				},
+				{
+					fieldname: "remarks",
+					fieldtype: "Small Text",
+					label: __("Decision Remarks"),
+					mandatory_depends_on: "eval:doc.action == 'No Further Action'",
+				},
+			],
+			primary_action_label: __("Continue"),
+			async primary_action(values) {
+				const source = (frm.doc.source_documents || []).find(
+					(row) => row.name === values.source
+				);
+				if (!source) return;
+				const { message: documents } = await frappe.call({
+					method: "vuna_transport.services.execution.return_followup_service.resolve_source",
+					args: {
+						return_request: frm.doc.name,
+						source_type: source.document_type,
+						source_name: source.source_document,
+						action: values.action,
+						remarks: values.remarks || "",
+					},
+					freeze: true,
+				});
+				dialog.hide();
+				await frm.reload_doc();
+				const prepared = (documents || []).map((entry) =>
+					entry.document ? frappe.model.sync(entry.document)[0] : entry
+				);
+				if (prepared.length === 1) {
+					frappe.set_route("Form", prepared[0].doctype, prepared[0].name);
+				} else if (prepared.length > 1) {
+					frappe.msgprint({
+						title: __("Review Prepared Documents"),
+						message: prepared
+							.map((entry) =>
+								frappe.utils.get_form_link(entry.doctype, entry.name, true)
+							)
+							.join("<br>"),
+					});
+				}
+			},
+		});
+		dialog.show();
+	},
+
+	close_multi_source_return(frm) {
+		transition(frm, "close");
 	},
 
 	delivery_method(frm) {
@@ -458,6 +552,7 @@ frappe.ui.form.on("Return Request", {
 	return_context(frm) {
 		if (frm.doc.docstatus !== 0 || frm.doc.proof_of_delivery) return;
 		frm.clear_table("items");
+		frm.clear_table("source_documents");
 		for (const field of [
 			"customer",
 			"delivery_note",
@@ -472,6 +567,7 @@ frappe.ui.form.on("Return Request", {
 
 	source_warehouse(frm) {
 		if (!frm.doc.proof_of_delivery && frm.doc.docstatus === 0) {
+			frm.clear_table("source_documents");
 			frm.set_value("source_stock_entry", null);
 			frm.clear_table("items");
 			frm.refresh_field("items");
@@ -483,32 +579,6 @@ frappe.ui.form.on("Return Request", {
 			frm.clear_table("items");
 			frm.refresh_field("items");
 		}
-	},
-
-	sales_invoice(frm) {
-		if (!frm.doc.sales_invoice || frm.doc.delivery_note) return;
-		frappe
-			.call({
-				method: "vuna_transport.services.execution.return_service.get_sales_invoice_return_context",
-				args: {
-					sales_invoice: frm.doc.sales_invoice,
-					exclude_request: frm.is_new() ? null : frm.doc.name,
-				},
-				freeze: true,
-				freeze_message: __("Loading return source..."),
-			})
-			.then(({ message }) => {
-				if (!message) return;
-				if (message.delivery_note) {
-					set_delivery_note_from_invoice(frm, message.delivery_note);
-					return;
-				}
-				if (message.delivery_notes?.length > 1) {
-					show_delivery_note_selector(frm, message.delivery_notes);
-					return;
-				}
-				if (message.items?.length) show_returnable_items_dialog(frm, message.items);
-			});
 	},
 
 	customer(frm) {
@@ -569,35 +639,6 @@ function add_v2_return_actions(frm) {
 	}
 }
 
-function set_delivery_note_from_invoice(frm, delivery_note) {
-	frm.set_value("delivery_note", delivery_note);
-	frappe.show_alert({
-		message: __("Delivery Note {0} linked from Sales Invoice", [delivery_note]),
-		indicator: "blue",
-	});
-}
-
-function show_delivery_note_selector(frm, delivery_notes) {
-	const dialog = new frappe.ui.Dialog({
-		title: __("Select Delivery Note"),
-		fields: [
-			{
-				fieldname: "delivery_note",
-				fieldtype: "Select",
-				label: __("Delivery Note"),
-				options: delivery_notes,
-				reqd: 1,
-			},
-		],
-		primary_action_label: __("Use Delivery Note"),
-		primary_action({ delivery_note }) {
-			set_delivery_note_from_invoice(frm, delivery_note);
-			dialog.hide();
-		},
-	});
-	dialog.show();
-}
-
 function require_customer_before_source_selection(frm) {
 	if (frm.doc.customer) return true;
 	if (!frm._customer_required_alert_shown) {
@@ -642,8 +683,84 @@ function clear_customer_dependent_context(frm) {
 	].forEach((fieldname) => frm.set_value(fieldname, null));
 	frm.set_value("return_source", "Manual");
 	frm.clear_table("items");
+	frm.clear_table("source_documents");
+	frm.refresh_field("source_documents");
 	frm.refresh_field("items");
 }
+
+function add_multi_source_return_actions(frm) {
+	for (const field of [
+		"commercial_resolution",
+		"no_further_action",
+		"no_further_action_remarks",
+		"resolved_by",
+		"resolved_on",
+	])
+		frm.toggle_display(field, false);
+	if (
+		frm.doc.return_context === "Depot" &&
+		frm.doc.docstatus === 1 &&
+		frm.doc.transport_arranged_by === "Company" &&
+		frm.perm?.[0]?.write &&
+		!["Closed", "Resolved", "Cancelled"].includes(frm.doc.status)
+	) {
+		frm.add_custom_button(
+			__("Plan Depot Pickup"),
+			async () => {
+				const { message: names } = await frappe.call({
+					method: "vuna_transport.services.demand.transport_demand_service.create_transport_demands",
+					args: { source_doctype: "Return Request", source_name: frm.doc.name },
+					freeze: true,
+				});
+				if (names?.length === 1) frappe.set_route("Form", "Transport Demand", names[0]);
+				else if (names?.length)
+					frappe.set_route("List", "Transport Demand", { name: ["in", names] });
+			},
+			__("Create")
+		);
+	}
+}
+
+function update_return_source_notice(frm) {
+	frm.set_intro?.(
+		frm.doc.docstatus === 0 && (frm.doc.source_documents || []).length > 1
+			? __(
+					"Create one return document per source, inspect each receipt, then resolve each source separately."
+			  )
+			: "",
+		"blue"
+	);
+}
+
+frappe.ui.form.on("Return Request Source", {
+	source_documents_add(frm, cdt, cdn) {
+		update_return_source_notice(frm);
+		frappe.model.set_value(
+			cdt,
+			cdn,
+			"document_type",
+			frm.doc.return_context === "Depot" ? "Stock Entry" : "Delivery Note"
+		);
+	},
+	source_documents_remove(frm) {
+		update_return_source_notice(frm);
+	},
+	document_type(frm, cdt, cdn) {
+		frappe.model.set_value(cdt, cdn, {
+			source_document: null,
+			posting_date: null,
+			customer: null,
+			pickup_warehouse: null,
+		});
+	},
+	source_document(frm, cdt, cdn) {
+		frappe.model.set_value(cdt, cdn, {
+			posting_date: null,
+			customer: null,
+			pickup_warehouse: null,
+		});
+	},
+});
 
 function return_uom_source(row) {
 	if (row.delivery_note_item) return ["Delivery Note Item", row.delivery_note_item];
@@ -693,188 +810,6 @@ frappe.ui.form.on("Return Request Item", {
 		);
 	},
 });
-
-function add_get_delivered_items_button(frm) {
-	frm.remove_custom_button(__("Get Delivered Items"), __("Actions"));
-	if (frm.doc.docstatus !== 0 || !frm.doc.delivery_note || frm.doc.proof_of_delivery) return;
-	frm.add_custom_button(
-		__("Get Delivered Items"),
-		() => get_delivered_items(frm),
-		__("Actions")
-	);
-}
-
-function get_delivered_items(frm) {
-	frappe.call({
-		method: "vuna_transport.services.execution.return_service.get_returnable_items",
-		args: {
-			delivery_note: frm.doc.delivery_note,
-			exclude_request: frm.is_new() ? null : frm.doc.name,
-		},
-		freeze: true,
-		callback: (response) => {
-			const items = response.message || [];
-			if (!items.length) {
-				frappe.msgprint(__("This Delivery Note has no remaining returnable items."));
-				return;
-			}
-			show_returnable_items_dialog(frm, items);
-		},
-	});
-}
-
-function show_returnable_items_dialog(frm, items) {
-	const existing_items = new Map(
-		(frm.doc.items || []).map((item) => [get_return_item_source_key(item), item])
-	);
-	const data = items.map((item) => {
-		const existing = existing_items.get(get_return_item_source_key(item));
-		const factor = flt(existing?.conversion_factor || item.conversion_factor) || 1;
-		const ratio = (flt(item.conversion_factor) || 1) / factor;
-		return {
-			delivery_note_item: item.delivery_note_item,
-			sales_invoice_item: item.sales_invoice_item,
-			delivery_order_item: item.delivery_order_item,
-			transport_demand_item: item.transport_demand_item,
-			stock_uom: item.stock_uom,
-			conversion_factor: factor,
-			batch_no: item.batch_no,
-			item_code: item.item_code,
-			item_name: item.item_name,
-			delivered_qty: flt(item.delivered_qty) * ratio,
-			available_return_qty: flt(item.requested_return_qty) * ratio,
-			uom: existing?.uom || item.uom,
-			requested_return_qty: existing
-				? flt(existing.requested_return_qty)
-				: flt(item.requested_return_qty),
-			__checked: existing ? 1 : 0,
-		};
-	});
-	const dialog = new frappe.ui.Dialog({
-		title: __("Select Items for Return"),
-		size: "extra-large",
-		fields: [
-			{
-				fieldtype: "Table",
-				fieldname: "items",
-				label: __("Delivered Items"),
-				cannot_add_rows: true,
-				cannot_delete_rows: true,
-				in_place_edit: true,
-				data,
-				get_data: () => data,
-				fields: [
-					{ fieldtype: "Data", fieldname: "delivery_note_item", hidden: true },
-					{ fieldtype: "Data", fieldname: "sales_invoice_item", hidden: true },
-					{ fieldtype: "Data", fieldname: "delivery_order_item", hidden: true },
-					{ fieldtype: "Data", fieldname: "transport_demand_item", hidden: true },
-					{ fieldtype: "Data", fieldname: "stock_uom", hidden: true },
-					{ fieldtype: "Float", fieldname: "conversion_factor", hidden: true },
-					{
-						fieldtype: "Link",
-						fieldname: "batch_no",
-						label: __("Batch No"),
-						options: "Batch",
-						read_only: true,
-						in_list_view: true,
-					},
-					{
-						fieldtype: "Read Only",
-						fieldname: "item_code",
-						label: __("Item Code"),
-						in_list_view: true,
-					},
-					{
-						fieldtype: "Read Only",
-						fieldname: "item_name",
-						label: __("Item Name"),
-						in_list_view: true,
-					},
-					{
-						fieldtype: "Float",
-						fieldname: "delivered_qty",
-						label: __("Delivered Quantity"),
-						read_only: true,
-						in_list_view: true,
-					},
-					{
-						fieldtype: "Float",
-						fieldname: "available_return_qty",
-						label: __("Available to Return"),
-						read_only: true,
-						in_list_view: true,
-					},
-					{
-						fieldtype: "Data",
-						fieldname: "uom",
-						label: __("UOM"),
-						read_only: true,
-						in_list_view: true,
-					},
-					{
-						fieldtype: "Float",
-						fieldname: "requested_return_qty",
-						label: __("Requested Return Quantity"),
-						reqd: true,
-						in_list_view: true,
-					},
-				],
-			},
-		],
-		primary_action_label: __("Add Selected Items"),
-		primary_action(values) {
-			const selected = (values.items || []).filter((item) => item?.__checked == 1);
-			const invalid_quantity = selected.some(
-				(item) =>
-					flt(item.requested_return_qty) <= 0 ||
-					flt(item.requested_return_qty) > flt(item.available_return_qty)
-			);
-			if (invalid_quantity) {
-				frappe.msgprint(
-					__(
-						"Each selected return quantity must be greater than zero and no more than its available return quantity."
-					)
-				);
-				return;
-			}
-			if (!selected.length) {
-				frappe.msgprint(__("Select at least one item to return."));
-				return;
-			}
-
-			frm.clear_table("items");
-			selected.forEach((item) => {
-				frm.add_child("items", {
-					_return_uom: item.uom,
-					delivery_note_item: item.delivery_note_item,
-					sales_invoice_item: item.sales_invoice_item,
-					delivery_order_item: item.delivery_order_item,
-					transport_demand_item: item.transport_demand_item,
-					item_code: item.item_code,
-					item_name: item.item_name,
-					delivered_qty: item.delivered_qty,
-					requested_return_qty: flt(item.requested_return_qty),
-					uom: item.uom,
-					stock_uom: item.stock_uom,
-					conversion_factor: item.conversion_factor,
-					batch_no: item.batch_no,
-				});
-			});
-			frm.refresh_field("items");
-			frm.dirty();
-			dialog.hide();
-			frappe.show_alert({
-				message: __("{0} return item(s) added", [selected.length]),
-				indicator: "green",
-			});
-		},
-	});
-	dialog.show();
-}
-
-function get_return_item_source_key(item) {
-	return item.delivery_note_item || item.sales_invoice_item;
-}
 
 function transition(frm, action) {
 	frappe.call({
