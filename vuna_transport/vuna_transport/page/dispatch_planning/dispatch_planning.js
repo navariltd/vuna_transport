@@ -1205,6 +1205,17 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 			.map((item) => {
 				const allocation = this.allocations.get(item.name);
 				const uom = this.escape(item.uom || item.stock_uom || "");
+				const exhausted = flt(item.available_quantity) <= 0;
+				const fully_bundled =
+					flt(item.transport_quantity) > 0 &&
+					flt(item.reserved_quantity) + flt(item.allocated_quantity) >=
+						flt(item.transport_quantity) - 1e-6;
+				const status = fully_bundled ? __("Fully Bundled") : __("No Remaining Quantity");
+				const explanation = fully_bundled
+					? __(
+							"All requested quantity is already included in Transport Loads; no further bundling is needed for this item."
+					  )
+					: __("No unallocated quantity remains for this item.");
 				return `<div class="dp-item-row"><span><label class="dp-selection-label"><input type="checkbox" class="dp-item-select" data-order="${this.escape(
 					order.name
 				)}" data-item="${this.escape(item.name)}" aria-label="${this.escape(
@@ -1223,20 +1234,28 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 					this.active_planning_tab === "suppliers"
 						? this.escape(item.destination_warehouse)
 						: this.render_stock(item)
-				}</span><span class="dp-qty-entry"><input type="number" class="form-control dp-allocation-qty" aria-label="${this.escape(
-					__("Quantity to load for {0} ({1})", [
-						item.item_code,
-						item.uom || item.stock_uom,
-					])
-				)}" ${item.available_quantity > 0 ? "" : "disabled"} placeholder="${__(
-					"Enter quantity"
-				)}" title="${__(
-					"Enter the quantity to include in this Transport Load"
-				)}" data-order="${this.escape(order.name)}" data-item="${this.escape(
-					item.name
-				)}" min="0" max="${item.available_quantity}" step="any" value="${
-					allocation?.allocated_quantity || 0
-				}"><small>${uom}</small></span></div>`;
+				}</span><span class="dp-qty-entry">${
+					exhausted
+						? `<span class="indicator-pill ${
+								fully_bundled ? "green" : "gray"
+						  } dp-bundling-status" title="${this.escape(explanation)}">${this.escape(
+								status
+						  )}</span>`
+						: `<input type="number" class="form-control dp-allocation-qty" aria-label="${this.escape(
+								__("Quantity to load for {0} ({1})", [
+									item.item_code,
+									item.uom || item.stock_uom,
+								])
+						  )}" ${item.available_quantity > 0 ? "" : "disabled"} placeholder="${__(
+								"Enter quantity"
+						  )}" title="${__(
+								"Enter the quantity to include in this Transport Load"
+						  )}" data-order="${this.escape(order.name)}" data-item="${this.escape(
+								item.name
+						  )}" min="0" max="${item.available_quantity}" step="any" value="${
+								allocation?.allocated_quantity || 0
+						  }"><small>${uom}</small>`
+				}</span></div>`;
 			})
 			.join("")}</div>`;
 	}
