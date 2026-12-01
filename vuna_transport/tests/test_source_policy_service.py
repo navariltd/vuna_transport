@@ -179,11 +179,10 @@ class TestSourcePolicy(unittest.TestCase):
 				frappe._dict(source_document_type="Material Request", creation_mode="Manual"),
 			],
 		):
-			settings = SimpleNamespace(
-				load_suggestion_option_count=3, demand_sources=rows, get=lambda key: rows
-			)
+			settings = frappe._dict(load_suggestion_option_count=3, demand_sources=rows)
 			with self.assertRaises(ValueError):
 				TransportSettings.validate(settings)
+			throw.assert_called_with("Transport Demand Sources must be supported and unique.")
 
 	def test_required_approval_state_is_enforced(self):
 		self.configure()
