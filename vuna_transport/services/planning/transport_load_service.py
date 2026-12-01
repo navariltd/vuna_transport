@@ -252,6 +252,7 @@ def create_transport_load_from_demands(allocations: list | str, source_warehouse
 	"""Create a draft from quantities expressed in the requested transaction UOM."""
 	require_doctype_permission("Transport Load", "create")
 	load = build_transport_load_from_demands(allocations, source_warehouse=source_warehouse)
+	load.source_warehouse = None
 	load.insert()
 	return load.name
 

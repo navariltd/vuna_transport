@@ -217,6 +217,7 @@ def create_delivery_load(delivery_order_names: list[str] | str):
 	if not allocations:
 		frappe.throw(_("The selected Delivery Orders have no unallocated quantity."))
 	load = build_delivery_load_from_allocations(allocations)
+	load.source_warehouse = None
 	load.insert()
 	return load.name
 
@@ -230,6 +231,8 @@ def create_delivery_load_from_plan(
 	load = build_delivery_load_from_allocations(
 		allocations, vehicle_category, source_warehouse=source_warehouse
 	)
+	# Planning stock/warehouse preferences are not the user's final loading choice.
+	load.source_warehouse = None
 	load.insert()
 	load.add_comment("Info", _("Created from the Dispatch Planning workbench."))
 	return load.name
@@ -353,8 +356,6 @@ def add_delivery_orders_to_load(load: str | Document, delivery_order_names: list
 
 	if not load.company:
 		load.company = delivery_orders[0].company
-	if not load.source_warehouse:
-		load.source_warehouse = delivery_orders[0].source_warehouse
 	if not load.delivery_method:
 		load.delivery_method = canonical_delivery_method(delivery_orders[0].delivery_method)
 	if not load.transport_zone:
