@@ -125,6 +125,37 @@ def prepare_mobile_transport_proof(
 		proof.flags.ignore_permissions = True
 		proof.insert(ignore_permissions=True)
 	request_name = task.get("return_request") or proof.return_request
+	if not request_name and task.task_type == "Transfer Receipt" and task.get("transport_demand"):
+		origin = frappe.db.get_value(
+			"Transport Demand",
+			task.transport_demand,
+			["source_document_type", "source_document"],
+			as_dict=True,
+		)
+		if origin and origin.source_document_type == "Return Request":
+			request_name = origin.source_document
+	return_sources = (
+		{
+			row.name: row
+			for row in frappe.get_all(
+				"Return Request Item",
+				filters={"parent": request_name, "parenttype": "Return Request"},
+				fields=["name", "source_document_type", "source_document", "source_item"],
+			)
+		}
+		if request_name
+		else {}
+	)
+	if return_sources and proof.proof_type == "Transfer Receipt" and proof.get("dispatch_stock_entry"):
+		return_sources = {
+			row.name: return_sources[row.vuna_return_request_item]
+			for row in frappe.get_all(
+				"Stock Entry Detail",
+				filters={"parent": proof.dispatch_stock_entry, "parenttype": "Stock Entry"},
+				fields=["name", "vuna_return_request_item"],
+			)
+			if row.vuna_return_request_item in return_sources
+		}
 	supplier_pickup = task.task_type == "Supplier Pickup"
 	order = (
 		frappe.db.get_value("Transport Demand", task.transport_demand, "source_document")
@@ -163,6 +194,15 @@ def prepare_mobile_transport_proof(
 		"items": [
 			{
 				**row.as_dict(),
+				"source_document_type": return_sources[row.source_row].source_document_type
+				if row.source_row in return_sources
+				else None,
+				"source_document": return_sources[row.source_row].source_document
+				if row.source_row in return_sources
+				else None,
+				"source_item": return_sources[row.source_row].source_item
+				if row.source_row in return_sources
+				else None,
 				"item_name": row.item_name or frappe.get_cached_value("Item", row.item_code, "item_name"),
 				"qty": row.delivered_qty,
 				"planned_qty": row.ordered_qty,

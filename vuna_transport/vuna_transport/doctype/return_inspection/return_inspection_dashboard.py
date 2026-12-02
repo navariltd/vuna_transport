@@ -7,10 +7,9 @@ def get_data():
 			"Delivery Note": "sales_return",
 			"Return Request": "return_request",
 			"Stock Entry": "stock_entry",
-			"Quality Inspection": ["results", "quality_inspection"],
 		},
 		"transactions": [
 			{"label": _("Return Case"), "items": ["Return Request", "Delivery Note"]},
-			{"label": _("Quality & Disposition"), "items": ["Quality Inspection", "Stock Entry"]},
+			{"label": _("Disposition"), "items": ["Stock Entry"]},
 		],
 	}

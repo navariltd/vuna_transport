@@ -12,6 +12,7 @@
   "status",
   "return_request",
   "sales_return",
+  "sales_return_invoice",
   "receiving_stock_entry",
   "customer",
   "column_break_identity",
@@ -41,11 +42,6 @@
  ],
  "fields": [
   {
-   "fieldname": "inspection_required",
-   "fieldtype": "Check",
-   "label": "Inspection Required"
-  },
-  {
    "fieldname": "inspection_tab",
    "fieldtype": "Tab Break",
    "label": "Return Inspection"
@@ -64,20 +60,24 @@
    "reqd": 1
   },
   {
-   "fieldname": "sales_return",
+   "fieldname": "company",
    "fieldtype": "Link",
-   "in_list_view": 1,
    "in_standard_filter": 1,
-   "label": "Sales Return",
-   "options": "Delivery Note",
-   "mandatory_depends_on": "eval:!doc.receiving_stock_entry"
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1,
+   "reqd": 1
   },
   {
-   "fieldname": "receiving_stock_entry",
-   "fieldtype": "Link",
-   "label": "Receiving Stock Entry",
-   "options": "Stock Entry",
-   "read_only": 1
+   "default": "Draft",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Draft\nSubmitted\nCancelled",
+   "read_only": 1,
+   "reqd": 1
   },
   {
    "fieldname": "return_request",
@@ -88,13 +88,28 @@
    "reqd": 1
   },
   {
-   "fieldname": "company",
+   "fieldname": "sales_return",
    "fieldtype": "Link",
+   "in_list_view": 1,
    "in_standard_filter": 1,
-   "label": "Company",
-   "options": "Company",
+   "label": "Sales Return",
+   "options": "Delivery Note",
+   "mandatory_depends_on": "eval:!doc.receiving_stock_entry && !doc.sales_return_invoice"
+  },
+  {
+   "fieldname": "sales_return_invoice",
+   "fieldtype": "Link",
+   "label": "Stock Return Credit Note",
+   "options": "Sales Invoice",
    "read_only": 1,
-   "reqd": 1
+   "depends_on": "eval:doc.sales_return_invoice"
+  },
+  {
+   "fieldname": "receiving_stock_entry",
+   "fieldtype": "Link",
+   "label": "Receiving Stock Entry",
+   "options": "Stock Entry",
+   "read_only": 1
   },
   {
    "fieldname": "customer",
@@ -110,13 +125,10 @@
    "fieldtype": "Column Break"
   },
   {
-   "default": "Draft",
-   "fieldname": "status",
-   "fieldtype": "Select",
-   "in_list_view": 1,
-   "in_standard_filter": 1,
-   "label": "Status",
-   "options": "Draft\nSubmitted\nCancelled",
+   "fieldname": "source_warehouse",
+   "fieldtype": "Link",
+   "label": "Returns Quarantine Warehouse",
+   "options": "Warehouse",
    "read_only": 1,
    "reqd": 1
   },
@@ -136,12 +148,12 @@
    "reqd": 1
   },
   {
-   "fieldname": "source_warehouse",
-   "fieldtype": "Link",
-   "label": "Returns Quarantine Warehouse",
-   "options": "Warehouse",
+   "fieldname": "inspection_required",
+   "fieldtype": "Check",
+   "label": "Inspection Required",
+   "hidden": 1,
    "read_only": 1,
-   "reqd": 1
+   "no_copy": 1
   },
   {
    "fieldname": "warehouse_defaults_section",
@@ -154,6 +166,10 @@
    "fieldtype": "Link",
    "label": "Accepted Warehouse",
    "options": "Warehouse"
+  },
+  {
+   "fieldname": "column_break_sxch",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "rejected_warehouse",
@@ -179,6 +195,11 @@
    "label": "Quantity Summary"
   },
   {
+   "fieldname": "uom_summary",
+   "fieldtype": "HTML",
+   "label": "Quantities by Stock UOM"
+  },
+  {
    "fieldname": "total_received_stock_qty",
    "fieldtype": "Float",
    "label": "Received",
@@ -191,6 +212,10 @@
    "label": "Inspected",
    "non_negative": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "column_break_wpno",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "accepted_stock_qty",
@@ -214,11 +239,10 @@
    "read_only": 1
   },
   {
-   "fieldname": "stock_entry",
-   "fieldtype": "Link",
-   "label": "Stock Entry",
-   "options": "Stock Entry",
-   "read_only": 1
+   "fieldname": "section_break_npzq",
+   "fieldtype": "Section Break",
+   "label": "Remarks",
+   "collapsible": 1
   },
   {
    "fieldname": "remarks",
@@ -232,6 +256,13 @@
    "show_dashboard": 1
   },
   {
+   "fieldname": "stock_entry",
+   "fieldtype": "Link",
+   "label": "Stock Entry",
+   "options": "Stock Entry",
+   "read_only": 1
+  },
+  {
    "fieldname": "amended_from",
    "fieldtype": "Link",
    "label": "Amended From",
@@ -239,30 +270,11 @@
    "options": "Return Inspection",
    "print_hide": 1,
    "read_only": 1
-  },
-  {
-   "fieldname": "column_break_sxch",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "column_break_wpno",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "section_break_npzq",
-   "fieldtype": "Section Break",
-   "label": "Remarks",
-   "collapsible": 1
-  },
-  {
-   "fieldname": "uom_summary",
-   "fieldtype": "HTML",
-   "label": "Quantities by Stock UOM"
   }
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-15 15:52:18.876656",
+ "modified": "2026-12-01 18:52:01.000000",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Return Inspection",

@@ -152,6 +152,12 @@ def validate_vehicle_receipt(entry, method=None):
 		return
 	request = frappe.get_doc("Return Request", entry.vuna_return_request)
 	frappe.db.get_value("Return Request", request.name, "name", for_update=True)
+	from vuna_transport.services.execution.multi_source_return_service import is_multi_source
+
+	if is_multi_source(request):
+		from vuna_transport.services.execution.multi_return_receiving_service import validate_transit_receipt
+
+		return validate_transit_receipt(entry, request)
 	stock = frappe.get_doc("Stock Entry", entry.outgoing_stock_entry)
 	if (
 		request.docstatus != 1

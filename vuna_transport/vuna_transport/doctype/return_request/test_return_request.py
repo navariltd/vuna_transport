@@ -10,6 +10,7 @@ from frappe.tests import UnitTestCase
 
 from vuna_transport.services.execution.return_service import (
 	_get_pod_item_return_reason,
+	_get_pod_item_return_reason_notes,
 	_get_sales_return_outcomes,
 	_map_split_credit_note_rows,
 	_map_split_sales_return_rows,
@@ -124,9 +125,9 @@ class TestReturnRequest(UnitTestCase):
 		)
 		item = SimpleNamespace(rejection_reason=None, rejection_reason_remarks=None)
 
+		self.assertIsNone(_get_pod_item_return_reason(pod, item))
 		self.assertEqual(
-			_get_pod_item_return_reason(pod, item),
-			"Customer Refused, Product Damaged",
+			_get_pod_item_return_reason_notes(pod, item), "Customer Refused, Product Damaged\nGeneral remarks"
 		)
 
 	@patch("vuna_transport.services.execution.return_service.frappe.db.get_value", return_value="RR-0001")

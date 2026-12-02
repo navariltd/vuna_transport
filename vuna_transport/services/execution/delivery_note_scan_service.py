@@ -7,7 +7,7 @@ from io import BytesIO
 
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.utils import cint, now_datetime
 
 from vuna_transport.services.shared.security_service import require_document_permission
 
@@ -110,6 +110,12 @@ def scan_delivery_note_qr(
 	if action not in transitions:
 		frappe.throw(_("Unsupported Delivery Note scan action."))
 	previous_status, new_status = transitions[action]
+	if (
+		action == DISPATCHED
+		and current_status == READY_FOR_LOADING
+		and cint(frappe.db.get_single_value("Transport Settings", "allow_dispatch_without_loading_scan"))
+	):
+		previous_status = READY_FOR_LOADING
 	if current_status != previous_status:
 		frappe.throw(
 			_("Delivery Note {0} is {1}; it cannot be marked {2}.").format(

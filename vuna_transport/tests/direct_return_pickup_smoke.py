@@ -61,7 +61,7 @@ def run_customer():
 				),
 			}
 		)
-		item = {**items[0], "requested_return_qty": 1, "return_reason": "Rollback customer collection"}
+		item = {**items[0], "requested_return_qty": 1, "return_reason_notes": "Rollback customer collection"}
 		request.append("items", item)
 		request.insert()
 		request.submit()

@@ -1,588 +1,686 @@
 {
-  "actions": [],
-  "allow_rename": 1,
-  "autoname": "naming_series:",
-  "creation": "2026-09-07 07:29:34.478202",
-  "doctype": "DocType",
-  "editable_grid": 1,
-  "engine": "InnoDB",
-  "field_order": [
-    "return_tab",
-    "identity_section",
-    "naming_series",
-    "company",
-    "return_context",
-    "customer",
-    "source_warehouse",
-    "column_break_identity",
-    "initiation_date",
-    "initiated_by",
-    "column_break_oboa",
-    "status",
-    "return_source",
-    "source_section",
-    "delivery_note",
-    "sales_invoice",
-    "source_stock_entry",
-    "shipment_diversion",
-    "rejecting_warehouse",
-    "column_break_source",
-    "sales_order",
-    "delivery_address",
-    "transport_demand",
-    "delivery_trip",
-    "proof_of_delivery",
-    "section_break_zzrn",
-    "delivery_method",
-    "return_warehouse",
-    "column_break_sxsa",
-    "return_reasons",
-    "section_break_lscq",
-    "items",
-    "section_break_xbot",
-    "return_remarks",
-    "notes",
-    "resolution_tab",
-    "quantity_summary_section",
-    "expected_return_qty",
-    "returned_qty",
-    "diverted_qty",
-    "column_break_quantity_summary",
-    "return_difference_qty",
-    "resolution_section",
-    "commercial_resolution",
-    "return_stock_document",
-    "credit_note",
-    "column_break_dvom",
-    "replacement_sales_order",
-    "replacement_delivery_reference",
-    "refund_payment_entry",
-    "section_break_qxqq",
-    "no_further_action",
-    "no_further_action_remarks",
-    "section_break_mgma",
-    "resolved_by",
-    "resolution_audit_column",
-    "resolved_on",
-    "custody_tab",
-    "return_section",
-    "custody",
-    "responsible_party",
-    "physical_resolution",
-    "custody_events",
-    "connections_tab",
-    "amended_from",
-    "process_version",
-    "process_summary",
-    "delivery_order",
-    "transport_arranged_by"
-  ],
-  "fields": [
-    {"fieldname":"diverted_qty","fieldtype":"Float","label":"Diverted Quantity","read_only":1,"non_negative":1,"depends_on":"eval:doc.shipment_diversion || doc.diverted_qty"},
-    {"fieldname":"shipment_diversion","fieldtype":"Link","label":"Shipment Diversion","options":"Shipment Diversion","read_only":1,"no_copy":1,"search_index":1},
-    {
-      "fieldname": "return_context",
-      "label": "Return Context",
-      "fieldtype": "Select",
-      "options": "Customer\nDepot",
-      "default": "Customer",
-      "read_only_depends_on": "eval:doc.docstatus != 0 || !!doc.proof_of_delivery"
-    },
-    {
-      "fieldname": "source_stock_entry",
-      "label": "Source Stock Entry",
-      "fieldtype": "Link",
-      "options": "Stock Entry",
-      "read_only_depends_on": "eval:doc.docstatus != 0 || !!doc.proof_of_delivery",
-      "depends_on": "eval:doc.return_context == 'Depot'"
-    },
-    {
-      "fieldname": "source_warehouse",
-      "label": "Current Custody Warehouse",
-      "fieldtype": "Link",
-      "options": "Warehouse",
-      "read_only_depends_on": "eval:doc.docstatus != 0 || !!doc.proof_of_delivery",
-      "depends_on": "eval:doc.return_context == 'Depot'"
-    },
-    {
-      "fieldname": "rejecting_warehouse",
-      "label": "Rejecting Depot",
-      "fieldtype": "Link",
-      "options": "Warehouse",
-      "read_only": 1
-    },
-    {
-      "fieldname": "return_tab",
-      "fieldtype": "Tab Break",
-      "label": "Return Request"
-    },
-    {
-      "fieldname": "identity_section",
-      "fieldtype": "Section Break",
-      "label": "Request Details"
-    },
-    {
-      "default": "RR-.YYYY.-",
-      "fieldname": "naming_series",
-      "fieldtype": "Select",
-      "label": "Naming Series",
-      "options": "RR-.YYYY.-",
-      "reqd": 1
-    },
-    {
-      "fieldname": "company",
-      "fieldtype": "Link",
-      "in_list_view": 1,
-      "in_standard_filter": 1,
-      "label": "Company",
-      "options": "Company",
-      "reqd": 1
-    },
-    {
-      "fieldname": "customer",
-      "fieldtype": "Link",
-      "in_list_view": 1,
-      "in_standard_filter": 1,
-      "label": "Customer",
-      "options": "Customer",
-      "mandatory_depends_on": "eval:doc.return_context != 'Depot'"
-    },
-    {
-      "fieldname": "column_break_identity",
-      "fieldtype": "Column Break"
-    },
-    {
-      "default": "Draft",
-      "fieldname": "status",
-      "fieldtype": "Select",
-      "in_list_view": 1,
-      "in_standard_filter": 1,
-      "label": "Status",
-      "options": "Draft\nAwaiting Receipt\nAwaiting Sales Return\nAwaiting Inspection\nAwaiting Disposition\nAwaiting Return Submission\nAwaiting Commercial Resolution\nResolved\nClosed\nCancelled",
-      "read_only": 1,
-      "reqd": 1
-    },
-    {
-      "default": "Custody and Inspection",
-      "fieldname": "process_version",
-      "fieldtype": "Select",
-      "hidden": 1,
-      "label": "Return Process",
-      "options": "Legacy\nCustody and Inspection",
-      "read_only": 1,
-      "reqd": 1
-    },
-    {
-      "default": "Manual",
-      "fieldname": "return_source",
-      "fieldtype": "Select",
-      "label": "Return Source",
-      "options": "Delivery Rejection\nFailed Delivery\nCustomer Return\nDepot Rejection\nManual",
-      "reqd": 1
-    },
-    {
-      "fieldname": "process_summary",
-      "fieldtype": "HTML",
-      "label": "Return Progress",
-      "hidden": 1
-    },
-    {
-      "default": "Salesperson",
-      "fieldname": "initiated_by",
-      "fieldtype": "Select",
-      "label": "Initiated By",
-      "options": "Customer\nDriver\nSalesperson\nDispatcher\nOther",
-      "reqd": 1
-    },
-    {
-      "default": "Today",
-      "fieldname": "initiation_date",
-      "fieldtype": "Date",
-      "in_list_view": 1,
-      "label": "Initiation Date",
-      "reqd": 1
-    },
-    {
-      "fieldname": "return_reasons",
-      "fieldtype": "Table MultiSelect",
-      "label": "Return Reasons",
-      "options": "Rejection Reason Item"
-    },
-    {
-      "fieldname": "return_remarks",
-      "fieldtype": "Text Editor",
-      "label": "Remarks"
-    },
-    {
-      "fieldname": "source_section",
-      "fieldtype": "Section Break",
-      "label": "Original Delivery"
-    },
-    {
-      "fieldname": "sales_order",
-      "fieldtype": "Link",
-      "label": "Sales Order",
-      "options": "Sales Order",
-      "read_only": 1
-    },
-    {
-      "fieldname": "sales_invoice",
-      "fieldtype": "Link",
-      "label": "Sales Invoice",
-      "options": "Sales Invoice"
-    },
-    {
-      "fieldname": "delivery_note",
-      "fieldtype": "Link",
-      "in_list_view": 1,
-      "label": "Delivery Note",
-      "options": "Delivery Note"
-    },
-    {
-      "fieldname": "column_break_source",
-      "fieldtype": "Column Break"
-    },
-    {
-      "fieldname": "delivery_order",
-      "fieldtype": "Data",
-      "label": "Legacy Delivery Order",
-      "read_only": 1,
-      "depends_on": "eval:doc.delivery_order",
-      "hidden": 1,
-      "in_list_view": 0
-    },
-    {
-      "fieldname": "delivery_trip",
-      "fieldtype": "Link",
-      "label": "Delivery Trip",
-      "options": "Delivery Trip",
-      "read_only": 1
-    },
-    {
-      "fieldname": "proof_of_delivery",
-      "fieldtype": "Link",
-      "label": "Proof of Delivery",
-      "options": "Proof of Delivery",
-      "read_only": 1,
-      "search_index": 1
-    },
-    {
-      "fieldname": "delivery_address",
-      "fieldtype": "Link",
-      "label": "Delivery Address",
-      "options": "Address",
-      "read_only": 1
-    },
-    {
-      "fieldname": "return_section",
-      "fieldtype": "Section Break",
-      "label": "Return Movement"
-    },
-    {
-      "fieldname": "delivery_method",
-      "fieldtype": "Link",
-      "options": "Delivery Method",
-      "default": "Return Collection",
-      "reqd": 1,
-      "allow_on_submit": 1,
-      "in_list_view": 1,
-      "label": "Delivery Method"
-    },
-    {
-      "fieldname": "transport_arranged_by",
-      "fieldtype": "Data",
-      "label": "Transport Arranged By",
-      "fetch_from": "delivery_method.transport_arranged_by",
-      "hidden": 1,
-      "read_only": 1,
-      "allow_on_submit": 1
-    },
-    {
-      "fieldname": "return_warehouse",
-      "fieldtype": "Link",
-      "in_list_view": 1,
-      "label": "Return Warehouse",
-      "options": "Warehouse"
-    },
-    {
-      "fieldname": "custody",
-      "fieldtype": "Select",
-      "hidden": 1,
-      "label": "Custody",
-      "options": "\nStill With Vehicle\nLeft With Customer\nHeld By Transporter\nReturned To Depot\nTransferred To Another Vehicle\nSplit Custody\nUnknown"
-    },
-    {
-      "fieldname": "custody_events",
-      "fieldtype": "Table",
-      "hidden": 1,
-      "label": "Custody History",
-      "options": "Return Custody Event",
-      "read_only": 1
-    },
-    {
-      "fieldname": "responsible_party",
-      "fieldtype": "Select",
-      "hidden": 1,
-      "label": "Responsible Party",
-      "options": "\nCompany\nCustomer\nTransporter\nDriver\nThird Party\nUnknown"
-    },
-    {
-      "fieldname": "physical_resolution",
-      "fieldtype": "Select",
-      "hidden": 1,
-      "label": "Physical Resolution",
-      "options": "\nReturn to Original Depot\nReturn to Nearest Depot\nCustomer Return to Depot\nLeave With Customer\nRe-deliver\nDispose / Write Off\nPending Decision"
-    },
-    {
-      "allow_on_submit": 1,
-      "fieldname": "commercial_resolution",
-      "fieldtype": "Select",
-      "label": "Commercial Resolution",
-      "options": "\nCredit Customer\nReplacement\nRefund\nNo Further Action\nPending"
-    },
-    {
-      "fieldname": "items",
-      "fieldtype": "Table",
-      "label": "Return Items",
-      "options": "Return Request Item",
-      "reqd": 1
-    },
-    {
-      "fieldname": "quantity_summary_section",
-      "fieldtype": "Section Break",
-      "label": "Return Progress"
-    },
-    {
-      "fieldname": "expected_return_qty",
-      "fieldtype": "Float",
-      "label": "Expected Return Quantity",
-      "non_negative": 1,
-      "read_only": 1
-    },
-    {
-      "fieldname": "returned_qty",
-      "fieldtype": "Float",
-      "label": "Returned Quantity",
-      "non_negative": 1,
-      "read_only": 1
-    },
-    {
-      "fieldname": "column_break_quantity_summary",
-      "fieldtype": "Column Break"
-    },
-    {
-      "fieldname": "return_difference_qty",
-      "fieldtype": "Float",
-      "label": "Difference Quantity",
-      "non_negative": 1,
-      "read_only": 1
-    },
-    {
-      "fieldname": "resolution_section",
-      "fieldtype": "Section Break",
-      "label": "Commercial Resolution"
-    },
-    {
-      "fieldname": "return_stock_document",
-      "fieldtype": "Link",
-      "label": "Sales Return",
-      "options": "Delivery Note",
-      "read_only": 1
-    },
-    {
-      "fieldname": "replacement_sales_order",
-      "fieldtype": "Link",
-      "label": "Replacement Sales Order",
-      "options": "Sales Order",
-      "read_only": 1
-    },
-    {
-      "allow_on_submit": 1,
-      "fieldname": "refund_payment_entry",
-      "fieldtype": "Link",
-      "label": "Refund Payment Entry",
-      "options": "Payment Entry"
-    },
-    {
-      "fieldname": "credit_note",
-      "fieldtype": "Link",
-      "label": "Credit Note",
-      "options": "Sales Invoice",
-      "read_only": 1
-    },
-    {
-      "fieldname": "replacement_delivery_reference",
-      "fieldtype": "Link",
-      "hidden": 1,
-      "label": "Replacement / Follow-up Transport Demand",
-      "options": "Transport Demand"
-    },
-    {
-      "default": "0",
-      "fieldname": "no_further_action",
-      "fieldtype": "Check",
-      "label": "No Further Action",
-      "read_only": 1
-    },
-    {
-      "fieldname": "no_further_action_remarks",
-      "fieldtype": "Small Text",
-      "label": "No Further Action Remarks",
-      "read_only": 1
-    },
-    {
-      "fieldname": "resolved_by",
-      "fieldtype": "Link",
-      "label": "Resolved By",
-      "options": "User",
-      "read_only": 1
-    },
-    {
-      "fieldname": "resolved_on",
-      "fieldtype": "Datetime",
-      "label": "Resolved On",
-      "read_only": 1
-    },
-    {
-      "fieldname": "notes",
-      "fieldtype": "Long Text",
-      "label": "Notes"
-    },
-    {
-      "fieldname": "amended_from",
-      "fieldtype": "Link",
-      "label": "Amended From",
-      "no_copy": 1,
-      "options": "Return Request",
-      "print_hide": 1,
-      "read_only": 1,
-      "search_index": 1
-    },
-    {
-      "fieldname": "section_break_zzrn",
-      "fieldtype": "Section Break",
-      "label": "Collection & Inspection"
-    },
-    {
-      "fieldname": "column_break_sxsa",
-      "fieldtype": "Column Break"
-    },
-    {
-      "fieldname": "section_break_lscq",
-      "fieldtype": "Section Break",
-      "label": "Return Items"
-    },
-    {
-      "fieldname": "resolution_tab",
-      "fieldtype": "Tab Break",
-      "label": "Resolution"
-    },
-    {
-      "fieldname": "custody_tab",
-      "fieldtype": "Tab Break",
-      "hidden": 1,
-      "label": "Custody"
-    },
-    {
-      "fieldname": "connections_tab",
-      "fieldtype": "Tab Break",
-      "label": "Connections",
-      "show_dashboard": 1
-    },
-    {
-      "fieldname": "column_break_oboa",
-      "fieldtype": "Column Break"
-    },
-    {
-      "collapsible": 1,
-      "fieldname": "section_break_xbot",
-      "fieldtype": "Section Break",
-      "label": "Remarks"
-    },
-    {
-      "fieldname": "column_break_dvom",
-      "fieldtype": "Column Break"
-    },
-    {
-      "fieldname": "section_break_qxqq",
-      "fieldtype": "Section Break",
-      "label": "Resolution Outcome"
-    },
-    {
-      "fieldname": "section_break_mgma",
-      "fieldtype": "Section Break",
-      "label": "Resolution Audit",
-      "collapsible": 1
-    },
-    {
-      "fieldname": "transport_demand",
-      "fieldtype": "Link",
-      "label": "Transport Demand",
-      "options": "Transport Demand",
-      "hidden": 0,
-      "read_only": 1,
-      "no_copy": 1,
-      "depends_on": "eval:doc.transport_demand && !doc.delivery_order"
-    },
-    {
-      "fieldname": "resolution_audit_column",
-      "fieldtype": "Column Break"
-    }
-  ],
-  "grid_page_length": 50,
-  "is_submittable": 1,
-  "links": [],
-  "modified": "2026-11-16 12:30:47.017967",
-  "modified_by": "Administrator",
-  "module": "Vuna Transport",
-  "name": "Return Request",
-  "naming_rule": "By \"Naming Series\" field",
-  "owner": "Administrator",
-  "permissions": [
-    {
-      "create": 1,
-      "delete": 1,
-      "export": 1,
-      "print": 1,
-      "read": 1,
-      "report": 1,
-      "role": "System Manager",
-      "submit": 1,
-      "write": 1
-    },
-    {
-      "create": 1,
-      "export": 1,
-      "print": 1,
-      "read": 1,
-      "report": 1,
-      "role": "Transport Planner",
-      "submit": 1,
-      "write": 1
-    },
-    {
-      "create": 1,
-      "export": 1,
-      "print": 1,
-      "read": 1,
-      "report": 1,
-      "role": "Transport Dispatcher",
-      "submit": 1,
-      "write": 1
-    },
-    {
-      "create": 1,
-      "export": 1,
-      "print": 1,
-      "read": 1,
-      "report": 1,
-      "role": "Transport Manager",
-      "submit": 1,
-      "write": 1
-    }
-  ],
-  "row_format": "Dynamic",
-  "sort_field": "creation",
-  "sort_order": "DESC",
-  "states": []
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "naming_series:",
+ "creation": "2026-09-07 07:29:34.478202",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "return_tab",
+  "identity_section",
+  "naming_series",
+  "company",
+  "return_context",
+  "customer",
+  "source_warehouse",
+  "column_break_identity",
+  "initiation_date",
+  "initiated_by",
+  "column_break_oboa",
+  "status",
+  "return_source",
+  "sources_section",
+  "source_documents",
+  "source_section",
+  "delivery_note",
+  "sales_invoice",
+  "source_stock_entry",
+  "shipment_diversion",
+  "rejecting_warehouse",
+  "column_break_source",
+  "sales_order",
+  "delivery_address",
+  "transport_demand",
+  "delivery_trip",
+  "proof_of_delivery",
+  "section_break_zzrn",
+  "pickup_address",
+  "delivery_method",
+  "return_warehouse",
+  "column_break_sxsa",
+  "return_reasons",
+  "section_break_lscq",
+  "get_items",
+  "items",
+  "section_break_xbot",
+  "return_remarks",
+  "notes",
+  "resolution_tab",
+  "return_documents_section",
+  "create_return_documents",
+  "create_return_inspections",
+  "resolve_return_source",
+  "close_multi_source_return",
+  "return_documents",
+  "quantity_summary_section",
+  "expected_return_qty",
+  "returned_qty",
+  "diverted_qty",
+  "column_break_quantity_summary",
+  "return_difference_qty",
+  "resolution_section",
+  "commercial_resolution",
+  "return_stock_document",
+  "credit_note",
+  "column_break_dvom",
+  "replacement_sales_order",
+  "replacement_delivery_reference",
+  "refund_payment_entry",
+  "section_break_qxqq",
+  "no_further_action",
+  "no_further_action_remarks",
+  "section_break_mgma",
+  "resolved_by",
+  "resolution_audit_column",
+  "resolved_on",
+  "custody_tab",
+  "return_section",
+  "custody",
+  "responsible_party",
+  "physical_resolution",
+  "custody_events",
+  "connections_tab",
+  "amended_from",
+  "process_version",
+  "process_summary",
+  "delivery_order",
+  "transport_arranged_by"
+ ],
+ "fields": [
+  {
+   "fieldname": "return_tab",
+   "fieldtype": "Tab Break",
+   "label": "Return Request"
+  },
+  {
+   "fieldname": "identity_section",
+   "fieldtype": "Section Break",
+   "label": "Request Details"
+  },
+  {
+   "default": "RR-.YYYY.-",
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "label": "Naming Series",
+   "options": "RR-.YYYY.-",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "return_context",
+   "label": "Return From",
+   "fieldtype": "Select",
+   "options": "Customer\nDepot",
+   "default": "Customer",
+   "read_only_depends_on": "eval:doc.docstatus != 0 || !!doc.proof_of_delivery"
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Customer",
+   "options": "Customer",
+   "mandatory_depends_on": "eval:doc.return_context != 'Depot'"
+  },
+  {
+   "fieldname": "source_warehouse",
+   "label": "Current Custody Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "read_only_depends_on": "eval:doc.docstatus != 0 || !!doc.proof_of_delivery",
+   "depends_on": "eval:doc.return_context == 'Depot'"
+  },
+  {
+   "fieldname": "column_break_identity",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Today",
+   "fieldname": "initiation_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Initiation Date",
+   "reqd": 1
+  },
+  {
+   "default": "Salesperson",
+   "fieldname": "initiated_by",
+   "fieldtype": "Select",
+   "label": "Initiated By",
+   "options": "Customer\nDriver\nSalesperson\nDispatcher\nOther",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_oboa",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Draft",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Draft\nAwaiting Receipt\nAwaiting Sales Return\nAwaiting Inspection\nAwaiting Disposition\nAwaiting Return Submission\nAwaiting Commercial Resolution\nResolved\nClosed\nCancelled",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "default": "Manual",
+   "fieldname": "return_source",
+   "fieldtype": "Select",
+   "label": "Return Source",
+   "options": "Delivery Rejection\nFailed Delivery\nCustomer Return\nDepot Rejection\nManual",
+   "reqd": 1
+  },
+  {
+   "fieldname": "sources_section",
+   "fieldtype": "Section Break",
+   "label": "Source Documents"
+  },
+  {
+   "fieldname": "source_documents",
+   "fieldtype": "Table",
+   "label": "Source Documents",
+   "options": "Return Request Source",
+   "no_copy": 1,
+   "read_only_depends_on": "eval:doc.docstatus != 0 || !!doc.proof_of_delivery || !!doc.shipment_diversion",
+   "description": "Select documents for one customer or pickup depot, then get their returnable items.",
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "source_section",
+   "fieldtype": "Section Break",
+   "label": "Original Delivery",
+   "depends_on": "eval:!doc.source_documents || doc.source_documents.length <= 1 || !!doc.proof_of_delivery || !!doc.shipment_diversion"
+  },
+  {
+   "fieldname": "delivery_note",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Delivery Note",
+   "options": "Delivery Note",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sales_invoice",
+   "fieldtype": "Link",
+   "label": "Sales Invoice",
+   "options": "Sales Invoice",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_stock_entry",
+   "label": "Source Stock Entry",
+   "fieldtype": "Link",
+   "options": "Stock Entry",
+   "read_only_depends_on": "eval:doc.docstatus != 0 || !!doc.proof_of_delivery",
+   "depends_on": "eval:doc.return_context == 'Depot'",
+   "read_only": 1
+  },
+  {
+   "fieldname": "shipment_diversion",
+   "fieldtype": "Link",
+   "label": "Shipment Diversion",
+   "options": "Shipment Diversion",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "rejecting_warehouse",
+   "label": "Rejecting Depot",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_source",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sales_order",
+   "fieldtype": "Link",
+   "label": "Sales Order",
+   "options": "Sales Order",
+   "read_only": 1
+  },
+  {
+   "fieldname": "delivery_address",
+   "fieldtype": "Link",
+   "label": "Delivery Address",
+   "options": "Address",
+   "read_only": 1
+  },
+  {
+   "fieldname": "transport_demand",
+   "fieldtype": "Link",
+   "label": "Transport Demand",
+   "options": "Transport Demand",
+   "hidden": 0,
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.transport_demand && !doc.delivery_order"
+  },
+  {
+   "fieldname": "delivery_trip",
+   "fieldtype": "Link",
+   "label": "Delivery Trip",
+   "options": "Delivery Trip",
+   "read_only": 1
+  },
+  {
+   "fieldname": "proof_of_delivery",
+   "fieldtype": "Link",
+   "label": "Proof of Delivery",
+   "options": "Proof of Delivery",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "section_break_zzrn",
+   "fieldtype": "Section Break",
+   "label": "Collection & Inspection"
+  },
+  {
+   "fieldname": "pickup_address",
+   "fieldtype": "Link",
+   "label": "Customer Pickup Address",
+   "options": "Address",
+   "depends_on": "eval:doc.return_context != 'Depot' && doc.source_documents && doc.source_documents.length > 1",
+   "read_only_depends_on": "eval:doc.docstatus != 0",
+   "description": "Confirm where the returned goods will be collected when the original deliveries used different addresses."
+  },
+  {
+   "fieldname": "delivery_method",
+   "fieldtype": "Link",
+   "options": "Delivery Method",
+   "allow_on_submit": 1,
+   "in_list_view": 1,
+   "label": "Delivery Method",
+   "description": "Select a method before planning or assigning company transport; it is optional when recording the return."
+  },
+  {
+   "fieldname": "return_warehouse",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Return Warehouse",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "column_break_sxsa",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "return_reasons",
+   "fieldtype": "Table MultiSelect",
+   "label": "Return Reasons",
+   "options": "Rejection Reason Item"
+  },
+  {
+   "fieldname": "section_break_lscq",
+   "fieldtype": "Section Break",
+   "label": "Return Items"
+  },
+  {
+   "fieldname": "get_items",
+   "fieldtype": "Button",
+   "label": "Get Items",
+   "depends_on": "eval:doc.docstatus == 0 && !doc.proof_of_delivery && !doc.shipment_diversion"
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Return Items",
+   "options": "Return Request Item",
+   "reqd": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_break_xbot",
+   "fieldtype": "Section Break",
+   "label": "Remarks"
+  },
+  {
+   "fieldname": "return_remarks",
+   "fieldtype": "Text Editor",
+   "label": "Remarks"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Long Text",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "resolution_tab",
+   "fieldtype": "Tab Break",
+   "label": "Resolution"
+  },
+  {
+   "fieldname": "return_documents_section",
+   "fieldtype": "Section Break",
+   "label": "Return Documents",
+   "depends_on": "eval:doc.source_documents && doc.source_documents.length > 1"
+  },
+  {
+   "fieldname": "create_return_documents",
+   "fieldtype": "Button",
+   "label": "Create Return Documents",
+   "depends_on": "eval:doc.docstatus == 1 && doc.source_documents && doc.source_documents.length > 1 && ![\"Closed\", \"Resolved\", \"Cancelled\"].includes(doc.status)"
+  },
+  {
+   "fieldname": "create_return_inspections",
+   "fieldtype": "Button",
+   "label": "Create Return Inspections",
+   "depends_on": "eval:doc.docstatus == 1 && doc.source_documents && doc.source_documents.length > 1"
+  },
+  {
+   "fieldname": "resolve_return_source",
+   "fieldtype": "Button",
+   "label": "Resolve a Source",
+   "depends_on": "eval:doc.docstatus == 1 && doc.return_context != 'Depot' && doc.source_documents && doc.source_documents.length > 1"
+  },
+  {
+   "fieldname": "close_multi_source_return",
+   "fieldtype": "Button",
+   "label": "Close Return Request",
+   "depends_on": "eval:doc.docstatus == 1 && doc.status == 'Resolved' && doc.source_documents && doc.source_documents.length > 1"
+  },
+  {
+   "fieldname": "return_documents",
+   "fieldtype": "Table",
+   "label": "Return Documents",
+   "options": "Return Request Document",
+   "read_only": 1,
+   "no_copy": 1,
+   "allow_on_submit": 1,
+   "depends_on": "eval:doc.source_documents && doc.source_documents.length > 1"
+  },
+  {
+   "fieldname": "quantity_summary_section",
+   "fieldtype": "Section Break",
+   "label": "Return Progress"
+  },
+  {
+   "fieldname": "expected_return_qty",
+   "fieldtype": "Float",
+   "label": "Expected Return Quantity",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "returned_qty",
+   "fieldtype": "Float",
+   "label": "Returned Quantity",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "diverted_qty",
+   "fieldtype": "Float",
+   "label": "Diverted Quantity",
+   "read_only": 1,
+   "non_negative": 1,
+   "depends_on": "eval:doc.shipment_diversion || doc.diverted_qty"
+  },
+  {
+   "fieldname": "column_break_quantity_summary",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "return_difference_qty",
+   "fieldtype": "Float",
+   "label": "Difference Quantity",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolution_section",
+   "fieldtype": "Section Break",
+   "label": "Commercial Resolution"
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "commercial_resolution",
+   "fieldtype": "Select",
+   "label": "Commercial Resolution",
+   "options": "\nCredit Customer\nReplacement\nRefund\nNo Further Action\nPending"
+  },
+  {
+   "fieldname": "return_stock_document",
+   "fieldtype": "Link",
+   "label": "Sales Return",
+   "options": "Delivery Note",
+   "read_only": 1
+  },
+  {
+   "fieldname": "credit_note",
+   "fieldtype": "Link",
+   "label": "Credit Note",
+   "options": "Sales Invoice",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_dvom",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "replacement_sales_order",
+   "fieldtype": "Link",
+   "label": "Replacement Sales Order",
+   "options": "Sales Order",
+   "read_only": 1
+  },
+  {
+   "fieldname": "replacement_delivery_reference",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Replacement / Follow-up Transport Demand",
+   "options": "Transport Demand"
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "refund_payment_entry",
+   "fieldtype": "Link",
+   "label": "Refund Payment Entry",
+   "options": "Payment Entry"
+  },
+  {
+   "fieldname": "section_break_qxqq",
+   "fieldtype": "Section Break",
+   "label": "Resolution Outcome"
+  },
+  {
+   "default": "0",
+   "fieldname": "no_further_action",
+   "fieldtype": "Check",
+   "label": "No Further Action",
+   "read_only": 1
+  },
+  {
+   "fieldname": "no_further_action_remarks",
+   "fieldtype": "Small Text",
+   "label": "No Further Action Remarks",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_mgma",
+   "fieldtype": "Section Break",
+   "label": "Resolution Audit",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "resolved_by",
+   "fieldtype": "Link",
+   "label": "Resolved By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolution_audit_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "resolved_on",
+   "fieldtype": "Datetime",
+   "label": "Resolved On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "custody_tab",
+   "fieldtype": "Tab Break",
+   "hidden": 1,
+   "label": "Custody"
+  },
+  {
+   "fieldname": "return_section",
+   "fieldtype": "Section Break",
+   "label": "Return Movement"
+  },
+  {
+   "fieldname": "custody",
+   "fieldtype": "Select",
+   "hidden": 1,
+   "label": "Custody",
+   "options": "\nStill With Vehicle\nLeft With Customer\nHeld By Transporter\nReturned To Depot\nTransferred To Another Vehicle\nSplit Custody\nUnknown"
+  },
+  {
+   "fieldname": "responsible_party",
+   "fieldtype": "Select",
+   "hidden": 1,
+   "label": "Responsible Party",
+   "options": "\nCompany\nCustomer\nTransporter\nDriver\nThird Party\nUnknown"
+  },
+  {
+   "fieldname": "physical_resolution",
+   "fieldtype": "Select",
+   "hidden": 1,
+   "label": "Physical Resolution",
+   "options": "\nReturn to Original Depot\nReturn to Nearest Depot\nCustomer Return to Depot\nLeave With Customer\nRe-deliver\nDispose / Write Off\nPending Decision"
+  },
+  {
+   "fieldname": "custody_events",
+   "fieldtype": "Table",
+   "hidden": 1,
+   "label": "Custody History",
+   "options": "Return Custody Event",
+   "read_only": 1
+  },
+  {
+   "fieldname": "connections_tab",
+   "fieldtype": "Tab Break",
+   "label": "Connections",
+   "show_dashboard": 1
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Return Request",
+   "print_hide": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "default": "Custody and Inspection",
+   "fieldname": "process_version",
+   "fieldtype": "Select",
+   "hidden": 1,
+   "label": "Return Process",
+   "options": "Legacy\nCustody and Inspection",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "process_summary",
+   "fieldtype": "HTML",
+   "label": "Return Progress",
+   "hidden": 1
+  },
+  {
+   "fieldname": "delivery_order",
+   "fieldtype": "Data",
+   "label": "Legacy Delivery Order",
+   "read_only": 1,
+   "depends_on": "eval:doc.delivery_order",
+   "hidden": 1,
+   "in_list_view": 0
+  },
+  {
+   "fieldname": "transport_arranged_by",
+   "fieldtype": "Data",
+   "label": "Transport Arranged By",
+   "fetch_from": "delivery_method.transport_arranged_by",
+   "hidden": 1,
+   "read_only": 1,
+   "allow_on_submit": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-01 19:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vuna Transport",
+ "name": "Return Request",
+ "naming_rule": "By \"Naming Series\" field",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Transport Planner",
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Transport Dispatcher",
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Transport Manager",
+   "submit": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

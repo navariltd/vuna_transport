@@ -202,6 +202,7 @@ def create_delivery_load_from_suggestion(suggestion: dict | str):
 		load = build_delivery_load_from_allocations(
 			allocations, vehicle_category, source_warehouse=suggestion.get("source_warehouse")
 		)
+		load.source_warehouse = None
 		load.insert()
 		load.add_comment("Info", _("Created from ranked customer Transport Demand suggestion."))
 		return load.name
@@ -217,6 +218,7 @@ def create_delivery_load_from_suggestion(suggestion: dict | str):
 
 	load = build_delivery_load_from_allocations(allocations, vehicle_category)
 
+	load.source_warehouse = None
 	load.insert()
 	load.add_comment(
 		"Info",

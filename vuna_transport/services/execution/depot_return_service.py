@@ -71,7 +71,8 @@ def create_depot_return_from_pod(pod):
 				"batch_no": row.batch_no,
 				"serial_no": group.serial_no,
 				"source_bundle": row.source_bundle,
-				"return_reason": row.rejection_reason_remarks or row.rejection_reason or pod.remarks,
+				"return_reason": row.rejection_reason,
+				"return_reason_notes": row.rejection_reason_remarks or pod.remarks,
 			},
 		)
 	# The submitted, permission-checked POD is the sole authority for this exact
@@ -171,7 +172,8 @@ def validate_depot_return(request):
 			row.set(field, source.get(field))
 		row.stock_entry_detail, row.serial_no = source.source_row, group.serial_no
 		row.custody_warehouse = group.warehouse
-		row.return_reason = row.return_reason or source.rejection_reason_remarks or source.rejection_reason
+		row.return_reason = row.return_reason or source.rejection_reason
+		row.return_reason_notes = row.get("return_reason_notes") or source.rejection_reason_remarks
 		row.received_qty, row.remaining_qty = 0, quantity
 		seen.add(key)
 	if seen != set(expected):

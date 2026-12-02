@@ -15,6 +15,12 @@ class TestTransferProof(unittest.TestCase):
 	def setUp(self):
 		self.enterContext(
 			patch(
+				"vuna_transport.services.execution.multi_return_receiving_service.request_for_proof",
+				return_value=None,
+			)
+		)
+		self.enterContext(
+			patch(
 				"vuna_transport.services.execution.driver_stock_policy.driver_end_transit_enabled",
 				return_value=True,
 			)

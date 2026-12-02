@@ -159,7 +159,6 @@ def _validate_delivery_order_for_load(load, delivery_order, first_order, for_exe
 
 	defaults = {
 		"company": first_order.company,
-		"source_warehouse": first_order.source_warehouse,
 		"delivery_method": canonical_delivery_method(first_order.delivery_method),
 		"transport_zone": first_order.transport_zone,
 		"dispatch_date": first_order.required_delivery_date,

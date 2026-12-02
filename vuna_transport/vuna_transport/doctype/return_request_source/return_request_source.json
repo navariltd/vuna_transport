@@ -1,0 +1,109 @@
+{
+ "actions": [],
+ "creation": "2026-11-27 10:53:08.612299",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "document_type",
+  "source_document",
+  "posting_date",
+  "customer",
+  "pickup_warehouse",
+  "commercial_resolution",
+  "commercial_status",
+  "resolution_remarks",
+  "resolved_by",
+  "resolved_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "document_type",
+   "fieldtype": "Link",
+   "label": "Source Type",
+   "options": "DocType",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "source_document",
+   "fieldtype": "Dynamic Link",
+   "label": "Source Document",
+   "options": "document_type",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "label": "Posting Date",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Customer",
+   "read_only": 1,
+   "depends_on": "eval:doc.document_type != 'Stock Entry'"
+  },
+  {
+   "fieldname": "pickup_warehouse",
+   "fieldtype": "Link",
+   "label": "Pickup Warehouse",
+   "options": "Warehouse",
+   "read_only": 1,
+   "depends_on": "eval:doc.document_type == 'Stock Entry'"
+  },
+  {
+   "fieldname": "commercial_resolution",
+   "fieldtype": "Select",
+   "label": "Commercial Decision",
+   "options": "Pending\nCredit Customer\nReplacement\nRefund\nNo Further Action",
+   "default": "Pending",
+   "read_only": 1
+  },
+  {
+   "fieldname": "commercial_status",
+   "fieldtype": "Select",
+   "label": "Resolution",
+   "options": "Pending\nCompleted",
+   "default": "Pending",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "resolution_remarks",
+   "fieldtype": "Small Text",
+   "label": "Decision Remarks",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolved_by",
+   "fieldtype": "Link",
+   "label": "Decision By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolved_on",
+   "fieldtype": "Datetime",
+   "label": "Decision On",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-01 19:07:11.000000",
+ "modified_by": "Administrator",
+ "module": "Vuna Transport",
+ "name": "Return Request Source",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "idx",
+ "sort_order": "ASC",
+ "states": []
+}
