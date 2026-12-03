@@ -223,6 +223,7 @@ frappe.ui.form.on("Return Request", {
 	},
 
 	refresh(frm) {
+		set_default_return_warehouse(frm);
 		update_return_source_notice(frm);
 		const manualDraft =
 			frm.doc.docstatus === 0 && !frm.doc.proof_of_delivery && !frm.doc.shipment_diversion;
@@ -251,12 +252,19 @@ frappe.ui.form.on("Return Request", {
 		if (
 			frm.doc.docstatus === 1 &&
 			frm.perm?.[0]?.write &&
-			frm.doc.transport_arranged_by === "Company" &&
+			(!frm.doc.transport_arranged_by || frm.doc.transport_arranged_by === "Company") &&
 			!["Closed", "Cancelled", "Resolved"].includes(frm.doc.status)
 		) {
 			frm.add_custom_button(
 				__("Assign Pickup to Delivery Trip"),
 				() => {
+					if (frm.is_dirty()) return frappe.msgprint(__("Save your changes first."));
+					if (frm.doc.transport_arranged_by !== "Company")
+						return frappe.msgprint(
+							__(
+								"Select and save a Delivery Method arranged by Company before assigning a pickup. Delivery Method remains optional for returns received directly in Desk."
+							)
+						);
 					const dialog = new frappe.ui.Dialog({
 						title: __("Assign Approved Return Pickup"),
 						fields: [
@@ -316,6 +324,16 @@ frappe.ui.form.on("Return Request", {
 			].forEach((field) => frm.toggle_display(field, false));
 			frm.ignore_doctypes_on_cancel_all = ["Proof of Delivery"];
 			if (frm.doc.docstatus === 1) {
+				if (
+					!frm.doc.proof_of_delivery &&
+					!frm.doc.shipment_diversion &&
+					!["Closed", "Resolved", "Cancelled"].includes(frm.doc.status)
+				)
+					frm.add_custom_button(
+						__("Return Stock Entry"),
+						() => frm.trigger("create_return_documents"),
+						__("Create")
+					);
 				if (
 					(frm.doc.items || []).some(
 						(row) => row.custody_warehouse && flt(row.remaining_qty) > 0
@@ -438,6 +456,10 @@ frappe.ui.form.on("Return Request", {
 			freeze_message: __("Preparing source-specific return drafts..."),
 		});
 		await frm.reload_doc();
+		if (documents?.length === 1) {
+			frappe.set_route("Form", documents[0].doctype, documents[0].name);
+			return;
+		}
 		frappe.show_alert({
 			message: documents?.length
 				? __("{0} return draft(s) ready. Review them under Return Documents.", [
@@ -547,6 +569,10 @@ frappe.ui.form.on("Return Request", {
 	delivery_method(frm) {
 		frm.remove_custom_button(__("Assign Pickup to Delivery Trip"), __("Actions"));
 		frm.remove_custom_button(__("Transport Demand"), __("Create"));
+	},
+
+	company(frm) {
+		set_default_return_warehouse(frm);
 	},
 
 	return_context(frm) {
@@ -730,6 +756,32 @@ function update_return_source_notice(frm) {
 			: "",
 		"blue"
 	);
+}
+
+async function set_default_return_warehouse(frm) {
+	if (!frm.is_new() || !frm.doc.company || frm.doc.return_warehouse) return;
+	const company = frm.doc.company;
+	const warehouse = await frappe.db.get_single_value(
+		"Transport Settings",
+		"default_return_warehouse"
+	);
+	if (!warehouse) return;
+	const { message: details } = await frappe.db.get_value("Warehouse", warehouse, [
+		"company",
+		"disabled",
+		"is_group",
+		"warehouse_type",
+	]);
+	if (
+		frm.is_new() &&
+		frm.doc.company === company &&
+		!frm.doc.return_warehouse &&
+		details?.company === company &&
+		!details.disabled &&
+		!details.is_group &&
+		details.warehouse_type !== "Transit"
+	)
+		await frm.set_value("return_warehouse", warehouse);
 }
 
 frappe.ui.form.on("Return Request Source", {
