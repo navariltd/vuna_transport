@@ -541,22 +541,6 @@ frappe.ui.form.on("Return Request", {
 		frm.remove_custom_button(__("Transport Demand"), __("Create"));
 	},
 
-<<<<<<< HEAD
-	return_context(frm) {
-		if (frm.doc.docstatus !== 0 || frm.doc.proof_of_delivery) return;
-		frm.clear_table("items");
-		frm.clear_table("source_documents");
-		for (const field of [
-			"customer",
-			"delivery_note",
-			"sales_invoice",
-			"source_stock_entry",
-			"source_warehouse",
-			"delivery_method",
-		])
-			frm.set_value(field, null);
-		frm.refresh();
-=======
 	company(frm) {
 		set_default_return_warehouse(frm);
 	},
@@ -566,7 +550,6 @@ frappe.ui.form.on("Return Request", {
 			return;
 		await clear_return_source_context(frm, true);
 		await frm.refresh();
->>>>>>> b9077b2 (fix(returns): clean up request layout and reset origin-dependent fields)
 	},
 
 	source_warehouse(frm) {
