@@ -351,7 +351,7 @@ class TestDiversionProgress(TestCase):
 			patch.object(
 				followup,
 				"settled_stock",
-				side_effect=lambda doc: {"ITEM-" + doc.name: 72 if doc.name == "SR1" else 168},
+				side_effect=lambda doc, **kwargs: {"ITEM-" + doc.name: 72 if doc.name == "SR1" else 168},
 			)
 		)
 
@@ -363,11 +363,29 @@ class TestDiversionProgress(TestCase):
 		self.assertEqual(state["status"], "Awaiting Commercial Resolution")
 		self.framework.db.set_value.assert_not_called()
 
-	def test_transport_completion_does_not_skip_quality_or_create_customer_credit(self):
+	def test_fully_diverted_goods_do_not_need_an_extra_inspection_or_create_customer_credit(self):
 		self.framework.db.exists.return_value = False
 		state = followup.customer_return_state(self.request)
-		self.assertEqual(state["status"], "Awaiting Inspection")
+		self.assertEqual(state["status"], "Awaiting Commercial Resolution")
 		self.assertFalse(state["commercial_complete"])
+
+	def test_goods_not_fully_diverted_still_require_return_inspection(self):
+		self.framework.db.exists.return_value = False
+		with patch.object(followup, "settled_stock", return_value={}):
+			state = followup.customer_return_state(self.request)
+		self.assertEqual(state["status"], "Awaiting Inspection")
+
+	def test_settled_depot_receipts_do_not_bypass_return_inspection(self):
+		self.framework.db.exists.return_value = False
+		with patch.object(
+			followup,
+			"settled_stock",
+			side_effect=lambda doc, customer_only=False: {}
+			if customer_only
+			else {"ITEM-" + doc.name: 72 if doc.name == "SR1" else 168},
+		):
+			state = followup.customer_return_state(self.request)
+		self.assertEqual(state["status"], "Awaiting Inspection")
 
 	def test_unsubmitted_partial_receipt_is_not_reported_as_received(self):
 		self.receipts["SR2"].docstatus = 0

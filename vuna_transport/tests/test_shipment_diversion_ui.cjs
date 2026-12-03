@@ -4,6 +4,84 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
+test("existing-order picker filters customer/company and posts explicit row mapping without editing the order", () => {
+  const state = load(
+    "../vuna_transport/doctype/shipment_diversion/shipment_diversion.js"
+  );
+  const dialogs = [];
+  const calls = [];
+  state.frappe.ui.Dialog = class {
+    constructor(options) {
+      Object.assign(this, options);
+      dialogs.push(this);
+    }
+    show() {}
+    hide() {}
+  };
+  state.frappe.utils = { escape_html: (value) => value };
+  state.frappe.call = (options) => {
+    calls.push(options);
+    if (options.type === "GET")
+      options.callback({
+        message: [
+          {
+            name: "SOI",
+            idx: 1,
+            item_code: "Milk",
+            uom: "Pcs",
+            stock_uom: "Pcs",
+            available_qty: 48,
+          },
+          { name: "FOREIGN", idx: 2, item_code: "Other", stock_uom: "Pcs" },
+        ],
+      });
+    else options.callback({ message: { name: "SO" } });
+  };
+  let reloads = 0;
+  const frm = {
+    doc: {
+      name: "SD",
+      modified: "now",
+      customer: "Customer",
+      company: "Company",
+      items: [
+        {
+          name: "SDI",
+          item_code: "Milk",
+          batch_no: "B1",
+          stock_uom: "Pcs",
+          qty: 2,
+          uom: "Carton",
+        },
+      ],
+    },
+    is_dirty: () => false,
+    reload_doc: () => reloads++,
+  };
+  state.context.select_existing_diversion_order(frm);
+  const filters = dialogs[0].fields[0].get_query().filters;
+  assert.equal(filters.customer, "Customer");
+  assert.equal(filters.company, "Company");
+  assert.equal(filters.docstatus, 1);
+  dialogs[0].primary_action({ sales_order: "SO" });
+  assert.equal(dialogs[1].fields[0].default, "SOI");
+  assert.equal(dialogs[1].fields[0].options.length, 2);
+  dialogs[1].primary_action({ item_0: "SOI" });
+  assert.equal(calls[1].type, "POST");
+  assert.equal(calls[1].args.item_rows.SDI, "SOI");
+  assert.equal(calls[1].args.sales_order, "SO");
+  assert.equal(reloads, 1);
+  assert.equal(frm.doc.sales_order, undefined);
+});
+
+test("order picker refuses dirty forms before any lookup", () => {
+  const state = load(
+    "../vuna_transport/doctype/shipment_diversion/shipment_diversion.js"
+  );
+  state.context.select_existing_diversion_order({ is_dirty: () => true });
+  assert.match(state.calls[0], /Save your changes/);
+});
+
 function load(script) {
   const handlers = {};
   const calls = [];
