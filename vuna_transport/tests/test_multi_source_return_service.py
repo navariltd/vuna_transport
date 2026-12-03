@@ -22,6 +22,12 @@ class TestMultiSourceReturns(unittest.TestCase):
 		self.framework.throw.side_effect = fail
 		self.framework.db.get_value.return_value = None
 		self.permission = self.enterContext(patch.object(service, "require_document_permission"))
+		self.collection = self.enterContext(
+			patch(
+				"vuna_transport.services.execution.return_followup_service.collection_stock",
+				return_value=None,
+			)
+		)
 		self.create = self.enterContext(patch.object(service, "require_doctype_permission"))
 		self.documents = []
 		self.linked = self.enterContext(
@@ -327,6 +333,48 @@ class TestMultiSourceReturns(unittest.TestCase):
 
 	def test_depot_voucher_preserves_one_source_and_approved_stock_lineage(self):
 		service.validate_target(self.depot_document(), self.request)
+
+	def test_single_source_depot_receipt_uses_the_same_strict_validation(self):
+		doc = self.depot_document()
+		self.request.source_documents = self.request.source_documents[:1]
+		self.request.items = self.request.items[:1]
+		self.resolve.return_value = self.sources[:1]
+		doc.vuna_return_request = self.request.name
+		doc.get_doc_before_save = lambda: None
+		service.validate_linked_document(doc)
+		doc.items[0].s_warehouse = "Wrong Depot"
+		with self.assertRaisesRegex(ValueError, "pickup warehouse"):
+			service.validate_linked_document(doc)
+
+	def test_desk_receipt_cannot_move_original_stock_after_pickup_is_assigned(self):
+		doc = self.depot_document()
+		self.collection.return_value = {}
+		with self.assertRaisesRegex(ValueError, "transit Stock Entry"):
+			service.validate_target(doc, self.request)
+
+	def test_existing_single_source_transit_receipts_keep_their_own_validation_path(self):
+		doc = self.depot_document()
+		self.request.source_documents = self.request.source_documents[:1]
+		doc.vuna_return_request = self.request.name
+		doc.outgoing_stock_entry = "PICKUP"
+		doc.get_doc_before_save = lambda: None
+		with patch.object(service, "validate_target") as validate:
+			service.validate_linked_document(doc)
+		validate.assert_not_called()
+
+	def test_inspection_removal_releases_only_its_derived_navigation_backlink(self):
+		self.request.source_documents = self.request.source_documents[:1]
+		doc = Row(doctype="Return Inspection", name="RIN", return_request=self.request.name)
+		service.prepare_document_removal(doc)
+		self.framework.db.delete.assert_called_once_with(
+			"Return Request Document",
+			{
+				"parent": self.request.name,
+				"parenttype": "Return Request",
+				"document_type": "Return Inspection",
+				"document_name": "RIN",
+			},
+		)
 
 	def test_depot_voucher_cannot_mix_receipts_from_two_sources(self):
 		doc = self.depot_document()

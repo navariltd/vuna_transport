@@ -49,6 +49,11 @@ frappe.ui.form.on("Return Inspection", {
 	},
 
 	refresh(frm) {
+		// The request's Return Documents table is a navigation backlink, not
+		// downstream work. Never cascade an inspection cancellation into it.
+		frm.ignore_doctypes_on_cancel_all = [
+			...new Set([...(frm.ignore_doctypes_on_cancel_all || []), "Return Request"]),
+		];
 		render_inspection_uom_summary(frm);
 		frm.toggle_display(
 			"sales_return",

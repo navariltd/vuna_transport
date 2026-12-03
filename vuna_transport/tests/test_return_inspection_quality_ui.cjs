@@ -58,6 +58,18 @@ test("draft inspection has no separate QI creation action or settings fetch", ()
   );
 });
 
+test("inspection cancellation skips request navigation backlinks, not Stock Entries", () => {
+  const state = form();
+  state.frm.ignore_doctypes_on_cancel_all = ["Serial and Batch Bundle"];
+  state.handlers.refresh(state.frm);
+  state.handlers.refresh(state.frm);
+  assert.deepEqual(Array.from(state.frm.ignore_doctypes_on_cancel_all), [
+    "Serial and Batch Bundle",
+    "Return Request",
+  ]);
+  assert.ok(!state.frm.ignore_doctypes_on_cancel_all.includes("Stock Entry"));
+});
+
 test("old requirement flags and QI references are hidden read-only audit fields", () => {
   for (const [kind, name] of [
     ["return_inspection", "inspection_required"],
