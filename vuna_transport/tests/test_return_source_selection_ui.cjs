@@ -115,6 +115,27 @@ test("depot sources retain the receipt query and warehouse filter", () => {
   assert.equal(result.filters.warehouse, "Depot");
 });
 
+test("customer-only queries stay empty and silent in Depot mode or without a customer", () => {
+  const state = fixture();
+  for (const origin of ["Customer", "Depot"]) {
+    state.frm.doc.return_context = origin;
+    state.frm.doc.customer = null;
+    for (const field of [
+      "delivery_note",
+      "sales_invoice",
+      "proof_of_delivery",
+      "credit_note",
+      "refund_payment_entry",
+    ]) {
+      // The fixture has no popup or focus API: a side effect would throw here.
+      assert.equal(state.queries[field]().filters.name[1], "");
+    }
+    const trip = state.queries.delivery_trip().filters;
+    assert.equal(trip.company, "Company");
+    assert.equal(trip.customer, undefined);
+  }
+});
+
 test("return origin has a business label and delivery method is optional for every return", () => {
   const fields = definition("return_request").fields;
   assert.equal(

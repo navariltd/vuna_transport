@@ -178,8 +178,7 @@ frappe.ui.form.on("Return Request", {
 			filters: { company: frm.doc.company, warehouse: frm.doc.source_warehouse },
 		}));
 		frm.set_query("delivery_note", () => {
-			if (!require_customer_before_source_selection(frm))
-				return { filters: { name: ["=", ""] } };
+			if (!can_select_customer_documents(frm)) return { filters: { name: ["=", ""] } };
 			const filters = { docstatus: 1, is_return: 0 };
 			filters.customer = frm.doc.customer;
 			if (frm.doc.company) filters.company = frm.doc.company;
@@ -188,6 +187,7 @@ frappe.ui.form.on("Return Request", {
 		frm.set_query("return_warehouse", () => ({
 			filters: { company: frm.doc.company, is_group: 0, disabled: 0 },
 		}));
+		frm.set_query("delivery_trip", () => ({ filters: { company: frm.doc.company } }));
 		frm.set_query("delivery_method", () => ({
 			filters: {
 				disabled: 0,
@@ -206,7 +206,6 @@ frappe.ui.form.on("Return Request", {
 		}));
 		[
 			"sales_invoice",
-			"delivery_trip",
 			"proof_of_delivery",
 			"credit_note",
 			"replacement_delivery_reference",
@@ -214,7 +213,7 @@ frappe.ui.form.on("Return Request", {
 			"refund_payment_entry",
 		].forEach((fieldname) => {
 			frm.set_query(fieldname, () => {
-				if (!require_customer_before_source_selection(frm)) {
+				if (!can_select_customer_documents(frm)) {
 					return { filters: { name: ["=", ""] } };
 				}
 				return get_customer_scoped_query_filters(frm, fieldname);
@@ -228,14 +227,7 @@ frappe.ui.form.on("Return Request", {
 			frm.doc.docstatus === 0 && !frm.doc.proof_of_delivery && !frm.doc.shipment_diversion;
 		frm.toggle_display("get_items", manualDraft);
 		for (const row of frm.doc.items || []) row._return_uom = row.uom;
-		for (const field of [
-			"customer",
-			"delivery_note",
-			"sales_invoice",
-			"sales_order",
-			"credit_note",
-			"return_stock_document",
-		])
+		for (const field of ["customer", "sales_order", "credit_note", "return_stock_document"])
 			frm.toggle_display(field, frm.doc.return_context !== "Depot");
 		if ((frm.doc.source_documents || []).length > 1) {
 			for (const field of [
@@ -549,6 +541,7 @@ frappe.ui.form.on("Return Request", {
 		frm.remove_custom_button(__("Transport Demand"), __("Create"));
 	},
 
+<<<<<<< HEAD
 	return_context(frm) {
 		if (frm.doc.docstatus !== 0 || frm.doc.proof_of_delivery) return;
 		frm.clear_table("items");
@@ -563,9 +556,21 @@ frappe.ui.form.on("Return Request", {
 		])
 			frm.set_value(field, null);
 		frm.refresh();
+=======
+	company(frm) {
+		set_default_return_warehouse(frm);
+	},
+
+	async return_context(frm) {
+		if (frm.doc.docstatus !== 0 || frm.doc.proof_of_delivery || frm.doc.shipment_diversion)
+			return;
+		await clear_return_source_context(frm, true);
+		await frm.refresh();
+>>>>>>> b9077b2 (fix(returns): clean up request layout and reset origin-dependent fields)
 	},
 
 	source_warehouse(frm) {
+		if (frm._resetting_return_context) return;
 		if (!frm.doc.proof_of_delivery && frm.doc.docstatus === 0) {
 			frm.clear_table("source_documents");
 			frm.set_value("source_stock_entry", null);
@@ -575,25 +580,28 @@ frappe.ui.form.on("Return Request", {
 	},
 
 	source_stock_entry(frm) {
+		if (frm._resetting_return_context) return;
 		if (!frm.doc.proof_of_delivery && frm.doc.docstatus === 0) {
 			frm.clear_table("items");
 			frm.refresh_field("items");
 		}
 	},
 
-	customer(frm) {
+	async customer(frm) {
 		const previous_customer = frm._return_request_customer;
 		frm._return_request_customer = frm.doc.customer;
-		frm._customer_required_alert_shown = false;
 		if (
+			frm._resetting_return_context ||
 			frm.doc.docstatus !== 0 ||
+			frm.doc.proof_of_delivery ||
+			frm.doc.shipment_diversion ||
 			!previous_customer ||
 			previous_customer === frm.doc.customer
 		) {
 			return;
 		}
 
-		clear_customer_dependent_context(frm);
+		await clear_return_source_context(frm);
 	},
 });
 
@@ -639,14 +647,11 @@ function add_v2_return_actions(frm) {
 	}
 }
 
-function require_customer_before_source_selection(frm) {
-	if (frm.doc.customer) return true;
-	if (!frm._customer_required_alert_shown) {
-		frm._customer_required_alert_shown = true;
-		frappe.msgprint(__("Select a Customer before selecting delivery or return documents."));
-	}
-	frm.set_focus("customer");
-	return false;
+function can_select_customer_documents(frm) {
+	// Link queries also run while controls refresh, not just when a user searches.
+	return (
+		frm.doc.return_context !== "Depot" && !frm._resetting_return_context && !!frm.doc.customer
+	);
 }
 
 function get_customer_scoped_query_filters(frm, fieldname) {
@@ -665,27 +670,68 @@ function get_customer_scoped_query_filters(frm, fieldname) {
 	return { filters };
 }
 
-function clear_customer_dependent_context(frm) {
-	[
-		"delivery_note",
-		"sales_order",
-		"sales_invoice",
-		"delivery_order",
-		"transport_demand",
-		"delivery_trip",
-		"proof_of_delivery",
-		"delivery_address",
-		"return_remarks",
-		"custody",
-		"responsible_party",
-		"physical_resolution",
-		"commercial_resolution",
-	].forEach((fieldname) => frm.set_value(fieldname, null));
-	frm.set_value("return_source", "Manual");
-	frm.clear_table("items");
-	frm.clear_table("source_documents");
-	frm.refresh_field("source_documents");
-	frm.refresh_field("items");
+async function clear_return_source_context(frm, clear_origin = false) {
+	frm._resetting_return_context = true;
+	try {
+		const values = Object.fromEntries(
+			[
+				"delivery_note",
+				"sales_order",
+				"sales_invoice",
+				"source_stock_entry",
+				"delivery_order",
+				"transport_demand",
+				"delivery_trip",
+				"proof_of_delivery",
+				"delivery_address",
+				"pickup_address",
+				"rejecting_warehouse",
+				"return_remarks",
+				"custody",
+				"responsible_party",
+				"physical_resolution",
+				"commercial_resolution",
+				"return_stock_document",
+				"credit_note",
+				"replacement_sales_order",
+				"replacement_delivery_reference",
+				"refund_payment_entry",
+				"no_further_action_remarks",
+				"resolved_by",
+				"resolved_on",
+			].map((field) => [field, null])
+		);
+		if (clear_origin) {
+			Object.assign(values, {
+				customer: null,
+				source_warehouse: null,
+				delivery_method: null,
+				transport_arranged_by: null,
+			});
+		}
+		Object.assign(values, {
+			return_source: "Manual",
+			status: "Draft",
+			expected_return_qty: 0,
+			returned_qty: 0,
+			diverted_qty: 0,
+			return_difference_qty: 0,
+			no_further_action: 0,
+		});
+		for (const table of [
+			"items",
+			"source_documents",
+			"return_documents",
+			"return_reasons",
+			"custody_events",
+		])
+			frm.clear_table(table);
+		await frm.set_value(values);
+		frm._return_request_customer = frm.doc.customer;
+		frm.refresh_fields();
+	} finally {
+		frm._resetting_return_context = false;
+	}
 }
 
 function add_multi_source_return_actions(frm) {
