@@ -20,28 +20,16 @@
   "column_break_oboa",
   "status",
   "return_source",
+  "section_break_zzrn",
+  "delivery_method",
+  "return_reasons",
+  "column_break_sxsa",
+  "return_warehouse",
+  "pickup_address",
   "sources_section",
   "source_documents",
-  "source_section",
-  "delivery_note",
-  "sales_invoice",
-  "source_stock_entry",
-  "shipment_diversion",
-  "rejecting_warehouse",
-  "column_break_source",
-  "sales_order",
-  "delivery_address",
-  "transport_demand",
-  "delivery_trip",
-  "proof_of_delivery",
-  "section_break_zzrn",
-  "pickup_address",
-  "delivery_method",
-  "return_warehouse",
-  "column_break_sxsa",
-  "return_reasons",
-  "section_break_lscq",
   "get_items",
+  "section_break_lscq",
   "items",
   "section_break_xbot",
   "return_remarks",
@@ -81,6 +69,18 @@
   "physical_resolution",
   "custody_events",
   "connections_tab",
+  "source_section",
+  "delivery_note",
+  "sales_invoice",
+  "source_stock_entry",
+  "shipment_diversion",
+  "rejecting_warehouse",
+  "column_break_source",
+  "sales_order",
+  "delivery_address",
+  "transport_demand",
+  "delivery_trip",
+  "proof_of_delivery",
   "amended_from",
   "process_version",
   "process_summary",
@@ -185,8 +185,7 @@
   },
   {
    "fieldname": "sources_section",
-   "fieldtype": "Section Break",
-   "label": "Source Documents"
+   "fieldtype": "Section Break"
   },
   {
    "fieldname": "source_documents",
@@ -195,37 +194,36 @@
    "options": "Return Request Source",
    "no_copy": 1,
    "read_only_depends_on": "eval:doc.docstatus != 0 || !!doc.proof_of_delivery || !!doc.shipment_diversion",
-   "description": "Select documents for one customer or pickup depot, then get their returnable items.",
    "allow_on_submit": 1
   },
   {
    "fieldname": "source_section",
    "fieldtype": "Section Break",
-   "label": "Original Delivery",
-   "depends_on": "eval:!doc.source_documents || doc.source_documents.length <= 1 || !!doc.proof_of_delivery || !!doc.shipment_diversion"
+   "label": "Transport References",
+   "depends_on": "eval:doc.sales_order || doc.delivery_address || doc.transport_demand || doc.delivery_trip || doc.proof_of_delivery || doc.shipment_diversion || doc.rejecting_warehouse || ((!doc.source_documents || !doc.source_documents.length) && (doc.delivery_note || doc.sales_invoice || doc.source_stock_entry))"
   },
   {
    "fieldname": "delivery_note",
    "fieldtype": "Link",
-   "in_list_view": 1,
    "label": "Delivery Note",
    "options": "Delivery Note",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:(!doc.source_documents || !doc.source_documents.length) && !!doc.delivery_note && doc.return_context != 'Depot'"
   },
   {
    "fieldname": "sales_invoice",
    "fieldtype": "Link",
    "label": "Sales Invoice",
    "options": "Sales Invoice",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:(!doc.source_documents || !doc.source_documents.length) && !!doc.sales_invoice && doc.return_context != 'Depot'"
   },
   {
    "fieldname": "source_stock_entry",
    "label": "Source Stock Entry",
    "fieldtype": "Link",
    "options": "Stock Entry",
-   "read_only_depends_on": "eval:doc.docstatus != 0 || !!doc.proof_of_delivery",
-   "depends_on": "eval:doc.return_context == 'Depot'",
+   "depends_on": "eval:(!doc.source_documents || !doc.source_documents.length) && !!doc.source_stock_entry && doc.return_context == 'Depot'",
    "read_only": 1
   },
   {
@@ -290,7 +288,7 @@
   {
    "fieldname": "section_break_zzrn",
    "fieldtype": "Section Break",
-   "label": "Collection & Inspection"
+   "label": "Collection Details"
   },
   {
    "fieldname": "pickup_address",
@@ -307,8 +305,7 @@
    "options": "Delivery Method",
    "allow_on_submit": 1,
    "in_list_view": 1,
-   "label": "Delivery Method",
-   "description": "Select a method before planning or assigning company transport; it is optional when recording the return."
+   "label": "Delivery Method"
   },
   {
    "fieldname": "return_warehouse",
@@ -329,8 +326,7 @@
   },
   {
    "fieldname": "section_break_lscq",
-   "fieldtype": "Section Break",
-   "label": "Return Items"
+   "fieldtype": "Section Break"
   },
   {
    "fieldname": "get_items",
@@ -630,7 +626,7 @@
  "grid_page_length": 50,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-01 19:30:00.000000",
+ "modified": "2026-12-03 09:48:32.576398",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Return Request",
