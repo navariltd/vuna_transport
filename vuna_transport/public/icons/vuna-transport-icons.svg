@@ -1,0 +1,9 @@
+<!-- Use the same orange assets for desktop tiles, the dock and sidebar headers. -->
+<svg id="vuna-transport-symbols" aria-hidden="true" style="display: none;" xmlns="http://www.w3.org/2000/svg">
+	<symbol id="icon-vuna-fleet-management" viewBox="0 0 24 24">
+		<image width="24" height="24" href="/assets/vuna_transport/images/fleet_management.png"/>
+	</symbol>
+	<symbol id="icon-vuna-dispatch-operations" viewBox="0 0 24 24">
+		<image width="24" height="24" href="/assets/vuna_transport/images/dispatch_operations.png"/>
+	</symbol>
+</svg>
