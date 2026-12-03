@@ -13,6 +13,12 @@ from vuna_transport.services.execution.return_service import (
 
 
 class ReturnRequest(Document):
+	def before_validate(self):
+		if self.docstatus == 0 and self.is_new() and not self.return_warehouse:
+			from vuna_transport.services.execution.return_defaults_service import default_return_warehouse
+
+			self.return_warehouse = default_return_warehouse(self.company)
+
 	def before_insert(self):
 		if not self.process_version:
 			self.process_version = "Custody and Inspection"
