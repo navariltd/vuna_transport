@@ -3,6 +3,7 @@
  "creation": "2026-09-02 19:44:46.358981",
  "docstatus": 0,
  "doctype": "Workspace Sidebar",
+ "header_icon": "vuna-dispatch-operations",
  "idx": 0,
  "items": [
   {
@@ -528,7 +529,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-16 13:59:27.518724",
+ "modified": "2026-12-03 10:25:39.790925",
  "modified_by": "Administrator",
  "name": "Dispatch Operations",
  "owner": "Administrator",

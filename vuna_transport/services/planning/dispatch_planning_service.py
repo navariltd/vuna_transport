@@ -168,7 +168,7 @@ def get_planning_demand(
 	all_rows = _filter_allocation_state(all_rows, allocation_state)
 	filtered_rows = _filter_vehicle_category(all_rows, required_vehicle_category)
 	all_page_rows = _keep_selected_orders_visible(all_rows, filtered_rows, selected_delivery_order_names)
-	has_more = pool_truncated or len(all_page_rows) > start + page_length
+	has_more = len(all_page_rows) > start + page_length
 	rows = all_page_rows[start : start + page_length]
 	_add_delivery_locations(rows)
 	summary_rows = all_rows
@@ -183,6 +183,7 @@ def get_planning_demand(
 		"planning_issues": planning_issues,
 		"warehouse_summaries": _warehouse_summaries(summary_rows),
 		"start": start,
+		"next_start": start + len(rows),
 		"page_length": page_length,
 		"has_more": has_more,
 		"summary_truncated": pool_truncated,
