@@ -57,6 +57,8 @@
   "enable_gps_tracking",
   "enable_route_optimization",
   "require_quality_inspection_for_return_inspection",
+  "returns_section",
+  "default_return_warehouse",
   "allow_unplanned_return_pickups",
   "driver_stock_posting_section",
   "allow_driver_purchase_receipt",
@@ -68,6 +70,18 @@
   "delivery_order_retirement_manifest"
  ],
  "fields": [
+  {
+   "fieldname": "returns_section",
+   "fieldtype": "Section Break",
+   "label": "Returns"
+  },
+  {
+   "fieldname": "default_return_warehouse",
+   "fieldtype": "Link",
+   "label": "Default Return Warehouse",
+   "options": "Warehouse",
+   "description": "Used for new Return Requests in the warehouse's company; users can select another receiving warehouse."
+  },
   {
    "fieldname": "routing_tab",
    "fieldtype": "Tab Break",
@@ -465,7 +479,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-01 19:03:22.000000",
+ "modified": "2026-12-02 14:46:36.545551",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Transport Settings",

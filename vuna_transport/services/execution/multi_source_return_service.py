@@ -26,6 +26,14 @@ def is_multi_source(request):
 	return isinstance(sources, list | tuple) and len(sources) > 1
 
 
+def is_manual_depot_return(request):
+	return (
+		request.get("return_context") == "Depot"
+		and not request.get("proof_of_delivery")
+		and not request.get("shipment_diversion")
+	)
+
+
 def require_single_source_workflow(request):
 	if is_multi_source(request):
 		frappe.throw(_("Choose an individual source using Resolve a Source on this Return Request."))
@@ -256,16 +264,25 @@ def create_return_documents(return_request: str) -> list[dict]:
 	frappe.db.get_value("Return Request", request.name, "name", for_update=True)
 	request.reload()
 	if (
-		not is_multi_source(request)
+		not (is_multi_source(request) or is_manual_depot_return(request))
 		or request.docstatus != 1
 		or request.status in ("Closed", "Cancelled", "Resolved")
 	):
-		frappe.throw(_("Select an active, submitted multi-source Return Request."))
+		frappe.throw(_("Select an active, submitted multi-source or depot Return Request."))
 	sources = resolve_source_documents(request, lock=True)
 	groups = _source_rows(request, sources)
 	for kind in {source.doctype for source in sources}:
 		require_doctype_permission(kind, "create")
 	if request.return_context == "Depot":
+		if not is_multi_source(request):
+			from vuna_transport.services.execution.return_followup_service import collection_stock
+
+			if collection_stock(request) is not None:
+				frappe.throw(
+					_(
+						"Pickup work already exists. Receive its transit Stock Entry instead of moving depot stock again."
+					)
+				)
 		from vuna_transport.services.execution.multi_return_receiving_service import create_pickup_receipts
 
 		if (receipts := create_pickup_receipts(request)) is not None:
@@ -520,6 +537,15 @@ def validate_target(doc, request):
 		or doc.outgoing_stock_entry
 	):
 		frappe.throw(_("Depot returns require an ordinary receiving Material Transfer."))
+	if doc.doctype == "Stock Entry":
+		from vuna_transport.services.execution.return_followup_service import collection_stock
+
+		if collection_stock(request) is not None:
+			frappe.throw(
+				_(
+					"Pickup work already exists. Receive its transit Stock Entry instead of moving depot stock again."
+				)
+			)
 	keys = {(source.doctype, source.name): source for source in sources}
 	key = (doc.doctype, doc.get("return_against"))
 	if doc.doctype == "Stock Entry":
@@ -652,13 +678,18 @@ def validate_linked_document(doc, method=None):
 		and previous.get("vuna_return_request") != doc.get("vuna_return_request")
 	):
 		original_request = frappe.get_doc("Return Request", previous.vuna_return_request)
-		if is_multi_source(original_request):
+		if is_multi_source(original_request) or is_manual_depot_return(original_request):
 			frappe.throw(_("The Return Request link cannot change on a saved return document."))
 	name = doc.get("vuna_return_request") or (previous.get("vuna_return_request") if previous else None)
 	if not name:
 		return
 	request = frappe.get_doc("Return Request", name)
-	if not is_multi_source(request):
+	if not is_multi_source(request) and not (
+		doc.doctype == "Stock Entry"
+		and is_manual_depot_return(request)
+		and not doc.get("outgoing_stock_entry")
+		and not doc.get("add_to_transit")
+	):
 		return
 	if previous and previous.get("vuna_return_request") != doc.get("vuna_return_request"):
 		frappe.throw(_("The Return Request link cannot change on a saved return document."))
@@ -672,7 +703,7 @@ def sync_document(doc, method=None):
 	if not name:
 		return
 	request = frappe.get_doc("Return Request", name)
-	if is_multi_source(request):
+	if is_multi_source(request) or is_manual_depot_return(request):
 		refresh_document_index(request, persist=True)
 		returns.recalculate_return_request(request.name)
 
@@ -683,8 +714,20 @@ def prepare_document_removal(doc, method=None):
 	)
 	if not name:
 		return
+	if doc.doctype == "Return Inspection":
+		# Navigation backlinks do not make the approved request a dependent of
+		# its inspection. Real disposition Stock Entries remain cancellation guards.
+		frappe.db.delete(
+			"Return Request Document",
+			{
+				"parent": name,
+				"parenttype": "Return Request",
+				"document_type": doc.doctype,
+				"document_name": doc.name,
+			},
+		)
 	request = frappe.get_doc("Return Request", name)
-	if not is_multi_source(request):
+	if not (is_multi_source(request) or is_manual_depot_return(request)):
 		return
 	frappe.db.get_value("Return Request", name, "name", for_update=True)
 	field = (

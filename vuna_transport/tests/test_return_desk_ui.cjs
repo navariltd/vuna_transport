@@ -248,7 +248,6 @@ test("source-table returns hide duplicate header sources while older requests re
   assert.ok(order.indexOf("source_section") > order.indexOf("connections_tab"));
   assert.ok(order.indexOf("delivery_trip") > order.indexOf("connections_tab"));
 });
-
 test("new requests use the configured same-company receiving warehouse", async () => {
   const state = fixture();
   await state.context.set_default_return_warehouse(state.frm);

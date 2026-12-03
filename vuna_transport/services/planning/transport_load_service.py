@@ -475,7 +475,12 @@ def get_transfer_planning_items(
 			)
 	visible = rows[:500]
 	_add_planning_stock_snapshot(visible, company, source_warehouse)
-	return {"items": visible, "has_more": len(demands) > 20, "truncated": len(rows) > 500}
+	return {
+		"items": visible,
+		"next_start": max(cint(start), 0) + min(len(demands), 20),
+		"has_more": len(demands) > 20,
+		"truncated": len(rows) > 500,
+	}
 
 
 def _add_planning_stock_snapshot(rows, company, source_warehouse=None):
