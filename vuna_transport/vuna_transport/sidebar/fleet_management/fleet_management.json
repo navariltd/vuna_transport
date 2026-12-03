@@ -3,6 +3,7 @@
  "creation": "2026-10-16 11:19:12.150367",
  "docstatus": 0,
  "doctype": "Sidebar",
+ "header_icon": "vuna-fleet-management",
  "idx": 0,
  "items": [
   {
@@ -541,7 +542,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-08 15:08:23.723382",
+ "modified": "2026-12-03 10:25:39.790925",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Fleet Management",

@@ -3,6 +3,7 @@
  "creation": "2026-10-16 11:59:24.266885",
  "docstatus": 0,
  "doctype": "Sidebar",
+ "header_icon": "vuna-dispatch-operations",
  "idx": 0,
  "items": [
   {
@@ -694,7 +695,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-16 13:59:27.518724",
+ "modified": "2026-12-03 10:25:39.790925",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Dispatch Operations",

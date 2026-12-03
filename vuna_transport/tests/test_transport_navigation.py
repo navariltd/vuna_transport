@@ -2,6 +2,7 @@
 
 import json
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +43,29 @@ def section_targets(doc, label):
 
 
 class TestTransportNavigation(unittest.TestCase):
+	def test_dock_and_sidebar_headers_share_the_desktop_image_assets(self):
+		from vuna_transport.hooks import app_include_icons
+
+		self.assertIn("/assets/vuna_transport/icons/vuna-transport-icons.svg", app_include_icons)
+		sprite = ET.parse(ROOT / "public" / "icons" / "vuna-transport-icons.svg")
+		dock = read(ROOT / "dock" / "vuna_transport" / "vuna_transport.json")
+		for name, title, icon in (
+			("fleet_management", "Fleet Management", "vuna-fleet-management"),
+			("dispatch_operations", "Dispatch Operations", "vuna-dispatch-operations"),
+		):
+			with self.subTest(module=title):
+				entry = next(row for row in dock["items"] if row["link_to"] == title)
+				self.assertEqual(entry["icon"], icon)
+				for legacy in (False, True):
+					self.assertEqual(sidebar(name, legacy)["header_icon"], icon)
+				image = sprite.find(
+					f".//{{http://www.w3.org/2000/svg}}symbol[@id='icon-{icon}']/{{http://www.w3.org/2000/svg}}image"
+				)
+				self.assertIsNotNone(image)
+				desktop = read(ROOT / "desktop_icon" / f"{name}.json")
+				self.assertEqual(image.get("href"), desktop["logo_url"])
+				self.assertTrue((ROOT / "public" / "images" / f"{name}.png").is_file())
+
 	def test_dispatch_surfaces_include_operational_and_source_documents(self):
 		required = {
 			"Return Inspection",

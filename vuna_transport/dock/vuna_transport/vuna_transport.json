@@ -8,7 +8,7 @@
   {
    "added": 0,
    "hidden": 0,
-   "icon": "truck",
+   "icon": "vuna-fleet-management",
    "link_to": "Fleet Management",
    "link_type": "Sidebar",
    "title": "Fleet Management"
@@ -16,13 +16,13 @@
   {
    "added": 0,
    "hidden": 0,
-   "icon": "file-spreadsheet",
+   "icon": "vuna-dispatch-operations",
    "link_to": "Dispatch Operations",
    "link_type": "Sidebar",
    "title": "Dispatch Operations"
   }
  ],
- "modified": "2026-10-16 12:19:46.550206",
+ "modified": "2026-12-03 10:25:39.790925",
  "modified_by": "Administrator",
  "mount_on": "vuna_transport",
  "name": "vuna_transport",
