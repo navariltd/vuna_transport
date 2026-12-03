@@ -1,5 +1,9 @@
 frappe.ui.form.on("Stock Entry", {
 	async refresh(frm) {
+		if (frm.doc.vuna_shipment_diversion)
+			frappe
+				.require("/assets/vuna_transport/js/shipment_diversion_trip_actions.js")
+				.then(() => vuna_transport.diversion.add_trip_actions(frm));
 		if (
 			frm.doc.docstatus === 1 &&
 			!frm.doc.add_to_transit &&
