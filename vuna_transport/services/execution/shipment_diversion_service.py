@@ -364,6 +364,10 @@ def validate_shipment_diversion(doc):
 		else _get_shipment_diversion_context(doc.return_request, for_update=True)
 	)
 	previous = doc.get_doc_before_save()
+	if (not previous or previous.get("docstatus", 0) == 0 or doc.docstatus == 0) and (
+		doc.get("use_existing_sales_order") or any(row.get("sales_order_item") for row in doc.items)
+	):
+		frappe.throw(_("Select an existing Sales Order using the action after approving this diversion."))
 	if previous and previous.return_request != doc.return_request:
 		frappe.throw(_("A saved diversion cannot be moved to a different Return Request."))
 	if previous and any(

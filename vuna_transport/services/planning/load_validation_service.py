@@ -109,8 +109,14 @@ def _lock_delivery_order_items(item_names):
 	if not item_names:
 		return
 	item = frappe.qb.DocType("Delivery Order Item")
+	source_item = frappe.qb.DocType("Sales Order Item")
+	source = frappe.qb.DocType("Sales Order")
 	(
 		frappe.qb.from_(item)
+		.join(source_item)
+		.on(source_item.name == item.sales_order_item)
+		.join(source)
+		.on(source.name == source_item.parent)
 		.select(item.name)
 		.where(item.name.isin(item_names))
 		.orderby(item.name)
@@ -317,12 +323,20 @@ def get_available_quantities(delivery_order_item_names, exclude_load=None):
 	requested = {row.name: flt(row.transport_qty) for row in item_rows}
 	sales_order_item_names = [row.sales_order_item for row in item_rows if row.sales_order_item]
 	if sales_order_item_names:
+		from vuna_transport.services.execution.shipment_diversion_order_service import pending_diversion_stock
+
+		diverted = pending_diversion_stock(sales_order_item_names)
 		sales_order_quantities = {
-			row.name: max(flt(row.qty) - flt(row.delivered_qty), 0)
+			row.name: max(
+				flt(row.qty)
+				- flt(row.delivered_qty)
+				- flt(diverted.get(row.name)) / (flt(row.conversion_factor) or 1),
+				0,
+			)
 			for row in frappe.get_all(
 				"Sales Order Item",
 				filters={"name": ["in", sales_order_item_names]},
-				fields=["name", "qty", "delivered_qty"],
+				fields=["name", "qty", "delivered_qty", "conversion_factor"],
 			)
 		}
 		for row in item_rows:

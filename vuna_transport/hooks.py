@@ -261,7 +261,10 @@ doc_events = {
 			"vuna_transport.services.execution.multi_source_return_service.sync_document",
 			"vuna_transport.services.execution.return_service.sync_return_request_from_commercial_document",
 		],
-		"validate": "vuna_transport.services.execution.multi_source_return_service.validate_linked_document",
+		"validate": [
+			"vuna_transport.services.execution.multi_source_return_service.validate_linked_document",
+			"vuna_transport.services.execution.shipment_diversion_order_service.validate_unreserved_delivery",
+		],
 		"on_update": "vuna_transport.services.execution.multi_source_return_service.sync_document",
 		"before_cancel": "vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",
 		"on_trash": "vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",

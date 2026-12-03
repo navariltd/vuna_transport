@@ -10,6 +10,7 @@
   "uom",
   "batch_no",
   "identity_section",
+  "sales_order_item",
   "source_diversion_item",
   "origin_diversion_item",
   "serial_no",
@@ -73,6 +74,15 @@
    "fieldname": "identity_section",
    "fieldtype": "Section Break",
    "label": "Stock Identity"
+  },
+  {
+   "fieldname": "sales_order_item",
+   "fieldtype": "Link",
+   "label": "Customer Sales Order Item",
+   "options": "Sales Order Item",
+   "search_index": 1,
+   "read_only": 1,
+   "no_copy": 1
   },
   {"fieldname":"source_diversion_item","fieldtype":"Link","label":"Previous Diversion Item","options":"Shipment Diversion Item","read_only":1,"hidden":1},
   {"fieldname":"origin_diversion_item","fieldtype":"Link","label":"Original Vehicle Receipt Item","options":"Shipment Diversion Item","read_only":1,"hidden":1},
@@ -142,7 +152,7 @@
   }
  ],
  "links": [],
- "modified": "2026-11-16 12:24:24.385641",
+ "modified": "2026-12-04 01:51:07.157449",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Shipment Diversion Item",

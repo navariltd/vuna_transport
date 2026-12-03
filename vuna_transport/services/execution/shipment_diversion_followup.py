@@ -132,7 +132,7 @@ def validate_shared_receipt(doc, receipt):
 			)
 
 
-def completed_followup_stock(parent_name, seen=None):
+def completed_followup_stock(parent_name, seen=None, *, customer_only=False):
 	"""Documented onward movement, distinct from goods received back into returns stock."""
 	seen = set(seen or ())
 	if parent_name in seen or len(seen) >= 20:
@@ -167,10 +167,11 @@ def completed_followup_stock(parent_name, seen=None):
 			proof_name = frappe.db.get_value(
 				"Proof of Delivery", {"transport_trip_task": child.execution_task, "docstatus": 1}, "name"
 			)
-			onward = completed_followup_stock(child.name, seen)
+			onward = completed_followup_stock(child.name, seen, customer_only=customer_only)
 			unloaded = {}
 			if (
-				proof_name
+				not customer_only
+				and proof_name
 				and child.get("stock_entry")
 				and frappe.db.get_value("Stock Entry", child.stock_entry, "docstatus") == 1
 			):
@@ -204,9 +205,9 @@ def sync_ancestor_requests(doc):
 		doc = frappe.get_doc("Shipment Diversion", parent)
 
 
-def settled_stock(doc):
+def settled_stock(doc, *, customer_only=False):
 	"""Physical stock disposition including settled follow-ups, capped at the approved cargo."""
-	onward = completed_followup_stock(doc.name)
+	onward = completed_followup_stock(doc.name, customer_only=customer_only)
 	result = dict.fromkeys((row.name for row in doc.items), 0.0)
 	if not doc.get("execution_task"):
 		return result
@@ -230,7 +231,8 @@ def settled_stock(doc):
 		"Proof of Delivery", {"transport_trip_task": doc.execution_task, "docstatus": 1}, "name"
 	)
 	if (
-		proof_name
+		not customer_only
+		and proof_name
 		and doc.get("stock_entry")
 		and frappe.db.get_value("Stock Entry", doc.stock_entry, "docstatus") == 1
 	):
@@ -295,11 +297,13 @@ def customer_return_state(request):
 			filters={"sales_return": name, "previous_diversion": ["is", "not set"], "docstatus": 1},
 			pluck="name",
 		)
-		disposed = {}
+		disposed, redelivered = {}, {}
 		for root_name in root_names:
 			root = frappe.get_doc("Shipment Diversion", root_name)
 			for item, qty in settled_stock(root).items():
 				disposed[item] = disposed.get(item, 0) + qty
+			for item, qty in settled_stock(root, customer_only=True).items():
+				redelivered[item] = redelivered.get(item, 0) + qty
 		for row in receipt.items:
 			if row.dn_detail not in items:
 				continue
@@ -317,8 +321,12 @@ def customer_return_state(request):
 			}
 			if len(batches) == 1:
 				qi_filters["batch_no"] = batches[0]
-			inspected = bool(inspection) or (
-				len(batches) <= 1 and bool(frappe.db.exists("Quality Inspection", qi_filters))
+			# Successfully diverted goods are no longer awaiting a depot inspection.
+			# Any required redelivery review was enforced before their onward delivery.
+			inspected = (
+				redelivered.get(row.get("vuna_diversion_item"), 0) + 1e-6 >= qty
+				or bool(inspection)
+				or (len(batches) <= 1 and bool(frappe.db.exists("Quality Inspection", qi_filters)))
 			)
 			quality_complete = quality_complete and inspected
 			redistributed = bool(
