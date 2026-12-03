@@ -58,6 +58,8 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 			allocations: new Map(),
 			details_requests: new Map(),
 			has_more: false,
+			next_start: 0,
+			loading: false,
 		});
 	}
 
@@ -108,10 +110,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 			order_field: "transport_demand",
 			item_field: "transport_demand_item",
 		};
-		this.start = 0;
-		this.transfer_start = 0;
 		this.transfer_items = [];
-		this.supplier_start = 0;
 		this.supplier_items = [];
 		this.page_length = 30;
 		this.orders = [];
@@ -142,6 +141,10 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		this.close_grouping_popover();
 		clearTimeout(this.filter_timer);
 		clearTimeout(this.plan_evaluation_timer);
+		clearTimeout(this.incremental_timer);
+		this.$root
+			?.find(".dp-demand, .dp-transfer-demand, .dp-supplier-demand")
+			.off("scroll.dp-incremental");
 		this.$root?.off();
 	}
 
@@ -180,30 +183,23 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 									"Supplier Collections"
 								)}</div></div>
 								<div class="dp-supplier-demand"></div>
-								<div class="dp-supplier-pagination" hidden><button class="btn btn-default btn-sm btn-supplier-prev">${__(
-									"Previous"
-								)}</button><button class="btn btn-default btn-sm btn-supplier-next">${__(
-				"Next"
-			)}</button></div>
+								<div class="dp-incremental-status" data-loading-tab="suppliers"></div>
 							</div>
 						</div>
 						<div class="dp-tab-panel" id="dp-depot-panel" role="tabpanel" aria-labelledby="dp-depot-tab" hidden>
 						<div class="dp-section dp-demand-section">
 							<div class="dp-section-heading"><div class="dp-section-title">${__("Depot Transfers")}</div></div>
 							<div class="dp-transfer-demand"></div>
-							<div class="dp-transfer-pagination" hidden>
-							<button class="btn btn-default btn-sm btn-transfer-prev">${__("Previous")}</button>
-							<button class="btn btn-default btn-sm btn-transfer-next">${__("Next")}</button>
-							</div>
+							<div class="dp-incremental-status" data-loading-tab="depots"></div>
 						</div>
 						</div>
 						<div class="dp-tab-panel" id="dp-customer-panel" role="tabpanel" aria-labelledby="dp-customer-tab">
 						<div class="dp-section dp-demand-section">
 							<div class="dp-section-heading">
 								<div class="dp-section-title">${__("Delivery Demand")}</div>
-								<div class="dp-pagination"></div>
 							</div>
 							<div class="dp-demand"></div>
+							<div class="dp-incremental-status" data-loading-tab="customers"></div>
 						</div>
 						<details class="dp-section dp-suggestions-section">
 							<summary class="dp-section-title">${__("Load Suggestions")}</summary>
@@ -401,28 +397,14 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 			this.switch_planning_tab(tab);
 			this.$root.find(`[data-planning-tab="${tab}"]`).trigger("focus");
 		});
-		this.$root.on("click", ".btn-supplier-prev", () => {
-			this.supplier_start = Math.max(0, this.supplier_start - 20);
-			this.refresh_suppliers(this.refresh_request_id);
-		});
-		this.$root.on("click", ".btn-supplier-next", () => {
-			this.supplier_start += 20;
-			this.refresh_suppliers(this.refresh_request_id);
-		});
-		this.$root.on("click", ".btn-transfer-prev", () => {
-			this.transfer_start = Math.max(0, this.transfer_start - 20);
-			this.refresh_transfers(this.refresh_request_id);
-		});
-		this.$root.on("click", ".btn-transfer-next", () => {
-			this.transfer_start += 20;
-			this.refresh_transfers(this.refresh_request_id);
-		});
+		this.$root.on("click", ".btn-load-more", () => this.load_more());
+		this.$root
+			.find(".dp-demand, .dp-transfer-demand, .dp-supplier-demand")
+			.on("scroll.dp-incremental", () => this.maybe_load_more());
 		this.$root.on("click", ".btn-refresh", () => this.refresh(true));
 		this.$root.on("click", ".btn-suggest", () => this.load_suggestions());
 		this.$root.on("click", ".btn-evaluate", () => this.evaluate_plan());
 		this.$root.on("click", ".btn-create-load", () => this.create_load());
-		this.$root.on("click", ".btn-prev", () => this.change_page(-1));
-		this.$root.on("click", ".btn-next", () => this.change_page(1));
 		this.$root.on("change", ".dp-order-select", (event) => this.toggle_order(event));
 		this.$root.on("click", ".dp-order-toggle", (event) => this.toggle_order_details(event));
 		this.$root.on("click", ".dp-grouping-trigger", (event) =>
@@ -464,6 +446,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		this.render_demand();
 		this.render_plan();
 		this.schedule_plan_evaluation();
+		this.schedule_incremental_check();
 	}
 
 	category_changed() {
@@ -477,7 +460,6 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 
 	filters_changed() {
 		this.load_configured_filters();
-		this.start = 0;
 		this.clear_suggestions();
 		clearTimeout(this.filter_timer);
 		this.filter_timer = setTimeout(() => this.refresh(true), 300);
@@ -528,20 +510,33 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		return value;
 	}
 
-	async refresh(clear_selection = false, refresh_resources = true) {
+	async refresh(clear_selection = false, refresh_resources = true, append = false) {
 		this.close_grouping_popover();
 		const filters = this.get_filter_values();
 		if (!filters.company) return;
-		const request_id = ++this.refresh_request_id;
-		clearTimeout(this.plan_evaluation_timer);
-		this.plan_evaluation_id += 1;
-		this.plan = null;
-		this.render_plan();
-		if (clear_selection) this.transfer_start = 0;
-		if (clear_selection) this.supplier_start = 0;
-		this.refresh_transfers(request_id);
-		this.refresh_suppliers(request_id);
-		this.clear_suggestions();
+		const request_id = append ? this.refresh_request_id : ++this.refresh_request_id;
+		if (!append) {
+			for (const tab of ["customers", "depots", "suppliers"]) {
+				const state = this.planning_state(tab);
+				state.loading = false;
+				state.load_error = false;
+				state.next_start = 0;
+				state.has_more = false;
+				state.truncated = false;
+				state.orders = [];
+			}
+			this.transfer_items = [];
+			this.supplier_items = [];
+		}
+		if (!append) {
+			clearTimeout(this.plan_evaluation_timer);
+			this.plan_evaluation_id += 1;
+			this.plan = null;
+			this.render_plan();
+		}
+		if (!append) this.refresh_transfers(request_id);
+		if (!append) this.refresh_suppliers(request_id);
+		if (!append) this.clear_suggestions();
 		if (clear_selection) {
 			for (const state of Object.values(this.planning_states || {}))
 				state.allocations.clear();
@@ -549,9 +544,13 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		}
 		// Stock is a live warehouse snapshot, not a permanent demand detail cache.
 		const state = this.planning_state("customers");
-		state.details = {};
-		state.details_requests = new Map();
-		this.$root.find(".dp-demand").html(this.loading());
+		if (!append) {
+			state.details = {};
+			state.details_requests = new Map();
+			this.$root.find(".dp-demand").html(this.loading());
+		}
+		state.loading = true;
+		state.load_error = false;
 		const args = {
 			...filters,
 			planning_filters: this.get_configured_filter_values(filters),
@@ -560,7 +559,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 			selected_delivery_order_names: [
 				...new Set([...state.allocations.values()].map((row) => row.delivery_order)),
 			],
-			start: this.start,
+			start: append ? state.next_start : 0,
 			page_length: this.page_length,
 		};
 		if (refresh_resources) {
@@ -570,21 +569,34 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		try {
 			const demand = await this.call("get_planning_demand", args);
 			if (request_id !== this.refresh_request_id) return;
-			state.orders = demand.orders || [];
-			state.planning_issues = demand.planning_issues || [];
-			state.has_more = demand.has_more;
+			const existing = new Set(append ? state.orders.map((order) => order.name) : []);
+			const added = (demand.orders || []).filter((order) => !existing.has(order.name));
 			await this.ensure_details(
-				state.orders.map((order) => order.name),
+				added.map((order) => order.name),
 				state
 			);
 			if (request_id !== this.refresh_request_id || this.destroyed) return;
+			if (!append) state.orders = [];
+			state.orders.push(...added);
+			state.planning_issues = demand.planning_issues || [];
+			state.next_start = demand.next_start ?? args.start + (demand.orders || []).length;
+			state.has_more = demand.has_more && state.next_start > args.start;
+			state.truncated = demand.summary_truncated;
 			if (!this.active_planning_tab || this.active_planning_tab === "customers") {
-				this.render_demand();
-				this.schedule_plan_evaluation();
+				this.render_demand(append ? added.map((order) => order.name) : null);
+				if (!append) this.schedule_plan_evaluation();
 			}
 		} catch (error) {
 			if (request_id !== this.refresh_request_id) return;
-			this.$root.find(".dp-demand").html(this.error_message(error));
+			state.load_error = true;
+			if (!append) this.$root.find(".dp-demand").html(this.error_message(error));
+		} finally {
+			if (request_id === this.refresh_request_id && !this.destroyed) {
+				state.loading = false;
+				if (!this.active_planning_tab || this.active_planning_tab === "customers")
+					this.render_pagination();
+				this.schedule_incremental_check();
+			}
 		}
 	}
 
@@ -592,11 +604,13 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		return this.vehicle_category?.get_value() || null;
 	}
 
-	async refresh_transfers(request_id) {
+	async refresh_transfers(request_id, append = false) {
 		const transfer_request = (this.transfer_request_id = (this.transfer_request_id || 0) + 1);
+		const state = this.planning_state("depots");
+		state.loading = true;
+		state.load_error = false;
 		const target = this.$root.find(".dp-transfer-demand");
-		this.$root.find(".dp-transfer-actions, .dp-transfer-pagination").prop("hidden", true);
-		target.html(this.loading());
+		if (!append) target.html(this.loading());
 		try {
 			const filters = this.get_filter_values();
 			const response = await frappe.call({
@@ -606,7 +620,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 					source_warehouse: filters.source_warehouse,
 					date_from: filters.required_delivery_date_from,
 					date_to: filters.required_delivery_date_to,
-					start: this.transfer_start,
+					start: append ? state.next_start : 0,
 				},
 			});
 			if (
@@ -615,33 +629,42 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				this.destroyed
 			)
 				return;
-			this.transfer_items = response.message.items || [];
-			this.set_movement_items("depots", this.transfer_items);
-
-			this.$root.find(".dp-transfer-actions").prop("hidden", true);
-			this.$root
-				.find(".dp-transfer-pagination")
-				.prop("hidden", !this.transfer_start && !response.message.has_more);
-			this.$root.find(".btn-transfer-prev").prop("disabled", !this.transfer_start);
-			this.$root.find(".btn-transfer-next").prop("disabled", !response.message.has_more);
-			if (response.message.truncated)
-				target.append(
-					$("<p>").text(__("Results limited to 500 items. Refine your filters."))
-				);
+			state.next_start = response.message.next_start ?? (append ? state.next_start : 0) + 20;
+			state.has_more = response.message.has_more;
+			state.truncated = state.truncated || response.message.truncated;
+			this.transfer_items = this.merge_movement_items(
+				append ? this.transfer_items : [],
+				response.message.items || []
+			);
+			this.set_movement_items("depots", this.transfer_items, append);
 		} catch (error) {
 			if (
 				request_id === this.refresh_request_id &&
 				transfer_request === this.transfer_request_id
-			)
-				target.html(this.error_message(error));
+			) {
+				state.load_error = true;
+				if (!append) target.html(this.error_message(error));
+			}
+		} finally {
+			if (
+				request_id === this.refresh_request_id &&
+				transfer_request === this.transfer_request_id &&
+				!this.destroyed
+			) {
+				state.loading = false;
+				if (this.active_planning_tab === "depots") this.render_pagination();
+				this.schedule_incremental_check();
+			}
 		}
 	}
 
-	async refresh_suppliers(request_id) {
+	async refresh_suppliers(request_id, append = false) {
 		const version = (this.supplier_request_id = (this.supplier_request_id || 0) + 1);
+		const state = this.planning_state("suppliers");
+		state.loading = true;
+		state.load_error = false;
 		const target = this.$root.find(".dp-supplier-demand");
-		this.$root.find(".dp-supplier-actions, .dp-supplier-pagination").prop("hidden", true);
-		target.html(this.loading());
+		if (!append) target.html(this.loading());
 		try {
 			const filters = this.get_filter_values();
 			const { message } = await frappe.call({
@@ -650,7 +673,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 					company: filters.company,
 					date_from: filters.required_delivery_date_from,
 					date_to: filters.required_delivery_date_to,
-					start: this.supplier_start,
+					start: append ? state.next_start : 0,
 				},
 			});
 			if (
@@ -659,27 +682,42 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				version !== this.supplier_request_id
 			)
 				return;
-			this.supplier_items = message.items || [];
-			this.set_movement_items("suppliers", this.supplier_items);
-
-			this.$root.find(".dp-supplier-actions").prop("hidden", true);
-			this.$root
-				.find(".dp-supplier-pagination")
-				.prop("hidden", !this.supplier_start && !message.has_more);
-			this.$root.find(".btn-supplier-prev").prop("disabled", !this.supplier_start);
-			this.$root.find(".btn-supplier-next").prop("disabled", !message.has_more);
-			if (message.truncated)
-				target.append(
-					$("<p>").text(__("Results limited to 500 items. Refine your filters."))
-				);
+			state.next_start = message.next_start ?? (append ? state.next_start : 0) + 20;
+			state.has_more = message.has_more;
+			state.truncated = state.truncated || message.truncated;
+			this.supplier_items = this.merge_movement_items(
+				append ? this.supplier_items : [],
+				message.items || []
+			);
+			this.set_movement_items("suppliers", this.supplier_items, append);
 		} catch (error) {
-			if (request_id === this.refresh_request_id && version === this.supplier_request_id)
-				target.html(this.error_message(error));
+			if (request_id === this.refresh_request_id && version === this.supplier_request_id) {
+				state.load_error = true;
+				if (!append) target.html(this.error_message(error));
+			}
+		} finally {
+			if (
+				request_id === this.refresh_request_id &&
+				version === this.supplier_request_id &&
+				!this.destroyed
+			) {
+				state.loading = false;
+				if (this.active_planning_tab === "suppliers") this.render_pagination();
+				this.schedule_incremental_check();
+			}
 		}
 	}
 
-	set_movement_items(tab, items) {
+	merge_movement_items(previous, incoming) {
+		const rows = new Map((previous || []).map((row) => [row.transport_demand_item, row]));
+		for (const row of incoming)
+			if (!rows.has(row.transport_demand_item)) rows.set(row.transport_demand_item, row);
+		return [...rows.values()];
+	}
+
+	set_movement_items(tab, items, append = false) {
 		const state = this.planning_state(tab);
+		const existing = new Set(append ? state.orders.map((order) => order.name) : []);
 		state.orders = [];
 		state.details = {};
 		for (const row of items) {
@@ -720,12 +758,20 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				state.allocations.delete(key);
 		}
 		if (this.active_planning_tab === tab) {
-			this.plan = null;
-			this.plan_evaluation_id += 1;
-			this.cost_request_id += 1;
-			this.render_demand();
-			this.render_plan();
-			this.schedule_plan_evaluation();
+			this.render_demand(
+				append
+					? state.orders
+							.filter((order) => !existing.has(order.name))
+							.map((order) => order.name)
+					: null
+			);
+			if (!append) {
+				this.plan = null;
+				this.plan_evaluation_id += 1;
+				this.cost_request_id += 1;
+				this.render_plan();
+				this.schedule_plan_evaluation();
+			}
 		}
 	}
 
@@ -776,7 +822,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		);
 	}
 
-	render_demand() {
+	render_demand(append_names = null) {
 		this.close_grouping_popover();
 		const notice = this.render_planning_issues();
 		if (!this.orders.length) {
@@ -791,6 +837,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 			return;
 		}
 		const rows = this.orders
+			.filter((order) => !append_names || append_names.includes(order.name))
 			.map((order) => {
 				const selected = this.order_selection_state(order.name).checked ? "checked" : "";
 				const collapsed = this.collapsed_orders?.has(order.name) || false;
@@ -885,6 +932,12 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				}</div></section>`;
 			})
 			.join("");
+		if (append_names && this.$root.find(`${this.demand_target()} .dp-demand-header`).length) {
+			this.$root.find(this.demand_target()).append(rows);
+			this.update_select_all_state();
+			this.render_pagination();
+			return;
+		}
 		this.$root
 			.find(this.demand_target())
 			.html(
@@ -1017,24 +1070,71 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 	}
 
 	render_pagination() {
-		if (this.active_planning_tab && this.active_planning_tab !== "customers") return;
-		const page = Math.floor(this.start / this.page_length) + 1;
-		this.$root
-			.find(".dp-pagination")
-			.html(
-				`<button class="btn btn-xs btn-default btn-prev" ${
-					this.start ? "" : "disabled"
-				}>${__("Previous")}</button><span>${__("Page {0}", [
-					page,
-				])}</span><button class="btn btn-xs btn-default btn-next" ${
-					this.has_more ? "" : "disabled"
-				}>${__("Next")}</button>`
-			);
+		const tab = this.active_planning_tab || "customers";
+		const state = this.planning_state(tab);
+		const message = state.load_error
+			? __("Could not load more demands. Your selections are preserved.")
+			: state.loading
+			? __("Loading more demands…")
+			: state.has_more
+			? __("Scroll for more demands")
+			: state.truncated
+			? __("Result limit reached")
+			: __("All matching demands loaded");
+		this.$root.find(`[data-loading-tab="${tab}"]`).html(
+			`<span role="status" aria-live="polite">${this.escape(
+				__("{0} demands loaded", [state.orders.length])
+			)} · ${this.escape(message)}</span>
+				${
+					state.truncated
+						? `<span class="text-warning">${__(
+								"Results are limited. Refine your filters to find other demands."
+						  )}</span>`
+						: ""
+				}
+				${
+					state.has_more || state.load_error
+						? `<button type="button" class="btn btn-default btn-xs btn-load-more" ${
+								state.loading ? "disabled" : ""
+						  }>${state.load_error ? __("Retry") : __("Load more")}</button>`
+						: ""
+				}`
+		);
 	}
 
-	change_page(direction) {
-		this.start = Math.max(0, this.start + direction * this.page_length);
-		this.refresh(false, false);
+	async load_more() {
+		const tab = this.active_planning_tab || "customers";
+		const state = this.planning_state(tab);
+		if (this.destroyed || state.loading || (!state.has_more && !state.load_error)) return;
+		state.loading = true;
+		state.load_error = false;
+		this.render_pagination();
+		if (tab === "depots") return this.refresh_transfers(this.refresh_request_id, true);
+		if (tab === "suppliers") return this.refresh_suppliers(this.refresh_request_id, true);
+		return this.refresh(false, false, true);
+	}
+
+	maybe_load_more() {
+		const state = this.planning_state();
+		const element = this.$root.find(this.demand_target())[0];
+		if (
+			!element ||
+			!element.clientHeight ||
+			state.loading ||
+			state.load_error ||
+			!state.has_more
+		)
+			return;
+		if (element.scrollHeight - element.scrollTop - element.clientHeight < 180)
+			this.load_more();
+	}
+
+	schedule_incremental_check() {
+		if (!this.$root?.find(this.demand_target())[0]) return;
+		clearTimeout(this.incremental_timer);
+		this.incremental_timer = setTimeout(() => {
+			if (!this.destroyed) this.maybe_load_more();
+		}, 0);
 	}
 
 	toggle_order_details(event) {
