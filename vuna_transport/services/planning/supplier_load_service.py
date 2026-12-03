@@ -69,7 +69,12 @@ def get_planning_items(
 	for row in visible:
 		row["delivery_address"] = row["source_address"]
 	_add_delivery_locations(visible)
-	return {"items": visible, "has_more": len(names) > 20, "truncated": len(rows) > 500}
+	return {
+		"items": visible,
+		"next_start": max(start, 0) + min(len(names), 20),
+		"has_more": len(names) > 20,
+		"truncated": len(rows) > 500,
+	}
 
 
 def uncollected_releases(exclude_load=None):
