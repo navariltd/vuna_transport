@@ -21,6 +21,15 @@ def allocation_stock_entry(allocation, load):
 	)
 
 
+def trip_execution_resources(trip):
+	"""Resolve current resources without rewriting the trip's original assignment."""
+	return frappe._dict(
+		company=trip.company,
+		vehicle=getattr(trip, "vuna_current_vehicle", None) or trip.vehicle,
+		driver=getattr(trip, "vuna_current_driver", None) or getattr(trip, "driver", None),
+	)
+
+
 def resolve_vehicle_transit_warehouse(allocation, check_permissions=True):
 	from vuna_transport.services.execution.vehicle_inventory_service import (
 		dimensioned_warehouse,

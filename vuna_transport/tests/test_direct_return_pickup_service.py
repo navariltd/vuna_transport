@@ -114,6 +114,23 @@ class TestDirectReturnPickup(unittest.TestCase):
 			],
 		)
 
+	def test_depot_assignment_resolves_replacement_vehicle_and_driver(self):
+		self.request.return_context = "Depot"
+		self.trip.vehicle = "ORIGINAL"
+		self.trip.vuna_current_vehicle = "REPLACEMENT"
+		self.trip.vuna_current_driver = "NEW-DRIVER"
+		with (
+			patch.object(service, "_receiving_warehouse"),
+			patch(
+				"vuna_transport.services.execution.allocation_transfer_service.resolve_vehicle_transit_warehouse",
+				return_value="SHARED",
+			) as resolve,
+		):
+			self.assertEqual(service.assign_return_pickup("RR-1", "TRIP-1", "STOP-1"), "TASK-1")
+		resources = resolve.call_args.args[0]
+		self.assertEqual((resources.vehicle, resources.driver), ("REPLACEMENT", "NEW-DRIVER"))
+		self.assertEqual(self.trip.vehicle, "ORIGINAL")
+
 	def test_counterparty_arranged_return_cannot_be_assigned_to_company_driver(self):
 		self.transport_method.return_value = False
 		with self.assertRaisesRegex(ValueError, "does not require a company pickup"):
