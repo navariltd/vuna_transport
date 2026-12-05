@@ -3,6 +3,14 @@
 
 frappe.ui.form.on("Vehicle", {
 	setup(frm) {
+		frm.set_query("vuna_transit_warehouse", () => ({
+			filters: {
+				company: frm.doc.company,
+				warehouse_type: "Transit",
+				is_group: 0,
+				disabled: 0,
+			},
+		}));
 		frm.set_query("vuna_transport_cost_structure", () => ({
 			filters: {
 				company: ["in", [frm.doc.company, "", null]],

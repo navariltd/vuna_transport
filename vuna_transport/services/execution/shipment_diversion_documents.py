@@ -7,6 +7,8 @@ from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 from frappe import _
 from frappe.utils import cint, flt, get_datetime, nowdate
 
+from vuna_transport.services.execution.shipment_diversion_reallocation import execution_view, source_context
+from vuna_transport.services.execution.shipment_diversion_review import redelivery_review_reasons
 from vuna_transport.services.execution.shipment_diversion_service import (
 	_diversion_context_checks,
 	_get_shipment_diversion_context,
@@ -29,7 +31,7 @@ DOCUMENT_FIELDS = {
 }
 
 
-def document_context(name):
+def document_context(name, *, reconciling=False):
 	# Match the POD -> request locking order used for quantity reservations.
 	preview = frappe.get_doc("Shipment Diversion", name)
 	require_document_permission(preview, "write")
@@ -38,11 +40,17 @@ def document_context(name):
 	if doc.docstatus != 1:
 		frappe.throw(_("Approve the Shipment Diversion before preparing documents."))
 	context = (
-		_get_shipment_diversion_context(doc.return_request, for_update=True, allow_resolved=True)
-		if doc.get("previous_diversion")
-		else _get_shipment_diversion_context(doc.return_request, for_update=True)
+		source_context(doc, reconciling=reconciling)
+		if doc.get("execution_reallocation") or reconciling
+		else (
+			_get_shipment_diversion_context(doc.return_request, for_update=True, allow_resolved=True)
+			if doc.get("previous_diversion")
+			else _get_shipment_diversion_context(doc.return_request, for_update=True)
+		)
 	)
-	_diversion_context_checks(context, bool(cint(doc.custody_confirmed)), submitting=True)
+	_diversion_context_checks(
+		context, bool(cint(doc.custody_confirmed)), submitting=True, allow_trip_reopen=True
+	)
 	for field in (
 		"company",
 		"delivery_note",
@@ -77,10 +85,25 @@ def document_context(name):
 			or not set(get_serial_nos(row.serial_no or "")).issubset(set(group["serials"]))
 		):
 			frappe.throw(_("The approved batch and serials must come from the original delivered stock."))
-	return doc
+	view = execution_view(doc)
+	if (
+		not reconciling
+		and context.get("current_vehicle")
+		and (context["current_vehicle"] != view.vehicle or context.get("current_driver") != view.driver)
+	):
+		frappe.throw(
+			_(
+				"The trip was reallocated. Reconcile Reallocation on the Shipment Diversion before preparing onward documents."
+			)
+		)
+	return view
 
 
 def existing_document(doc, kind):
+	if kind == "Sales Order" and doc.get("use_existing_sales_order"):
+		target = frappe.get_doc("Sales Order", doc.sales_order)
+		require_document_permission(target, "read")
+		return target if target.docstatus != 2 else None
 	if kind == "Sales Return" and doc.get("previous_diversion"):
 		from vuna_transport.services.execution.shipment_diversion_followup import root_diversion
 
@@ -156,16 +179,27 @@ def validate_rows(target, diversion):
 		key = row.get("vuna_diversion_item")
 		planned = expected.get(key)
 		quantity = -flt(row.qty) if target.get("is_return") else flt(row.qty)
+		existing_order_note = bool(
+			diversion.get("use_existing_sales_order")
+			and target.doctype == "Delivery Note"
+			and not target.get("is_return")
+		)
 		if (
 			not planned
 			or key in seen
 			or not math.isfinite(quantity)
-			or abs(quantity - planned.qty) > 1e-6
+			or (not existing_order_note and abs(quantity - planned.qty) > 1e-6)
 			or row.item_code != planned.item_code
-			or row.uom != planned.uom
+			or (not existing_order_note and row.uom != planned.uom)
 			or row.stock_uom != planned.stock_uom
 			or not math.isfinite(flt(row.conversion_factor))
-			or abs(flt(row.conversion_factor) - planned.conversion_factor) > 1e-6
+			or (
+				not existing_order_note and abs(flt(row.conversion_factor) - planned.conversion_factor) > 1e-6
+			)
+			or (
+				existing_order_note
+				and (quantity <= 0 or abs(quantity * flt(row.conversion_factor) - planned.stock_qty) > 1e-6)
+			)
 		):
 			frappe.throw(_("Document rows must match the approved diversion items, quantities and UOMs."))
 		seen.add(key)
@@ -217,7 +251,10 @@ def posted_return(doc):
 		or receipt.return_against != doc.delivery_note
 		or receipt.company != doc.company
 		or receipt.customer != doc.original_customer
-		or any(row.warehouse != doc.vehicle_warehouse for row in receipt.items)
+		or any(
+			row.warehouse != (doc.get("_approved_vehicle_warehouse") or doc.vehicle_warehouse)
+			for row in receipt.items
+		)
 	):
 		frappe.throw(
 			_(
@@ -234,6 +271,36 @@ def posted_return(doc):
 
 
 def check_vehicle_stock(doc):
+	from vuna_transport.services.execution.vehicle_inventory_service import (
+		dimensioned_warehouse,
+		vehicle_stock_balance,
+	)
+
+	if dimensioned_warehouse(doc.vehicle_warehouse):
+		totals = {}
+		item_totals = {}
+		for row in doc.items:
+			key = (row.item_code, row.batch_no or "")
+			totals[key] = totals.get(key, 0) + flt(row.stock_qty)
+			item_totals[row.item_code] = item_totals.get(row.item_code, 0) + flt(row.stock_qty)
+			for serial in get_serial_nos(row.serial_no or ""):
+				if (
+					vehicle_stock_balance(row.item_code, doc.vehicle_warehouse, doc.vehicle, serial=serial)
+					< 1 - 1e-6
+				):
+					frappe.throw(_("Serial {0} is not available on the approved vehicle.").format(serial))
+		for (item, batch), quantity in totals.items():
+			if (
+				vehicle_stock_balance(item, doc.vehicle_warehouse, doc.vehicle, batch=batch or None) + 1e-6
+				< quantity
+			):
+				frappe.throw(_("The approved batch quantity is no longer available on this vehicle."))
+		for item, quantity in item_totals.items():
+			if vehicle_stock_balance(item, doc.vehicle_warehouse, doc.vehicle) + 1e-6 < quantity:
+				frappe.throw(
+					_("The approved quantity of {0} is no longer available on this vehicle.").format(item)
+				)
+		return
 	from erpnext.stock.doctype.batch.batch import get_batch_qty
 	from erpnext.stock.utils import get_stock_balance
 
@@ -269,7 +336,9 @@ def check_vehicle_stock(doc):
 
 
 def check_customer_quality(doc, receipt):
+	review_reasons = redelivery_review_reasons(doc)
 	for planned in doc.items:
+		required = review_reasons.get(planned.name, [])
 		source = next(
 			row
 			for row in receipt.items
@@ -287,10 +356,12 @@ def check_customer_quality(doc, receipt):
 			pluck="name",
 		)
 		if not inspections:
+			if not required:
+				continue
 			frappe.throw(
 				_(
-					"Record and submit an Accepted Quality Inspection for returned item {0} before customer redelivery."
-				).format(planned.item_code)
+					"Item {0} requires review before redelivery because of rejection reason(s): {1}. Submit an Accepted Quality Inspection for this returned item."
+				).format(planned.item_code, ", ".join(required))
 			)
 		for name in inspections:
 			qi = frappe.get_doc("Quality Inspection", name)
@@ -301,7 +372,7 @@ def check_customer_quality(doc, receipt):
 				or (planned.batch_no and qi.batch_no != planned.batch_no)
 			):
 				frappe.throw(_("Resolve draft or rejected Quality Inspections before customer redelivery."))
-		if doc.get("previous_proof_of_delivery"):
+		if required and doc.get("previous_proof_of_delivery"):
 			cutoff = frappe.db.get_value(
 				"Proof of Delivery", doc.previous_proof_of_delivery, "delivery_datetime"
 			)
@@ -326,7 +397,11 @@ def create_diversion_document(shipment_diversion: str, document_type: str) -> di
 	require_document_permission(preview, "write")
 	if preview.docstatus == 1 and (target := existing_document(preview, document_type)):
 		return {"doctype": target.doctype, "name": target.name}
-	doc = document_context(shipment_diversion)
+	doc = (
+		document_context(shipment_diversion, reconciling=True)
+		if document_type == "Sales Return"
+		else document_context(shipment_diversion)
+	)
 	if document_type in ("Sales Order", "Delivery Note") and doc.destination_type != "Customer":
 		frappe.throw(_("Sales documents require a customer destination."))
 	if document_type == "Stock Entry" and doc.destination_type != "Depot":
@@ -498,6 +573,8 @@ def _make_delivery_note(doc):
 	order = existing_document(doc, "Sales Order")
 	if not order or order.docstatus != 1 or order.status in ("Closed", "On Hold", "Cancelled"):
 		frappe.throw(_("Review and submit the new customer's Sales Order before creating the Delivery Note."))
+	if doc.get("use_existing_sales_order"):
+		return _make_existing_order_delivery(doc, order)
 	validate_rows(order, doc)
 	target = make_delivery_note(order.name)
 	target.vuna_shipment_diversion, target.set_warehouse = doc.name, doc.vehicle_warehouse
@@ -509,6 +586,54 @@ def _make_delivery_note(doc):
 		row.qty, row.stock_qty = source.qty, source.stock_qty
 		row.warehouse = doc.vehicle_warehouse
 		_bundle(target, row, source)
+	target.calculate_taxes_and_totals()
+	return target
+
+
+def _make_existing_order_delivery(doc, order):
+	from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+	from frappe.contacts.doctype.address.address import get_address_display
+	from frappe.model.mapper import map_child_doc
+
+	from vuna_transport.services.execution.shipment_diversion_order_service import validate_mapping
+
+	order = frappe.get_doc("Sales Order", order.name, for_update=True)
+	order_items = validate_mapping(doc, order)
+	target = make_delivery_note(
+		order.name, kwargs={"filtered_children": list({row.sales_order_item for row in doc.items})}
+	)
+	templates = {row.so_detail: row.as_dict() for row in target.items}
+	target.set("items", [])
+	target.vuna_shipment_diversion, target.set_warehouse = doc.name, doc.vehicle_warehouse
+	target.shipping_address_name = doc.delivery_address
+	target.shipping_address = get_address_display(doc.delivery_address)
+	added_fully_delivered = False
+	for planned in doc.items:
+		values = templates.get(planned.sales_order_item)
+		if values:
+			values = dict(values)
+			for field in ("name", "parent", "parentfield", "parenttype", "idx"):
+				values.pop(field, None)
+			row = target.append("items", values)
+		else:
+			# ERPNext's normal mapper omits fully delivered rows even when allowance remains.
+			row = map_child_doc(
+				order_items[planned.sales_order_item],
+				target,
+				{
+					"doctype": "Delivery Note Item",
+					"field_map": {"rate": "rate", "name": "so_detail", "parent": "against_sales_order"},
+				},
+				order,
+			)
+			added_fully_delivered = True
+		row.vuna_diversion_item = planned.name
+		row.qty, row.stock_qty = planned.stock_qty / flt(row.conversion_factor), planned.stock_qty
+		row.warehouse = doc.vehicle_warehouse
+	if added_fully_delivered:
+		target.run_method("set_missing_values")
+	for row, planned in zip(target.items, doc.items, strict=True):
+		_bundle(target, row, planned)
 	target.calculate_taxes_and_totals()
 	return target
 
@@ -549,6 +674,12 @@ def _make_stock_entry(doc):
 
 
 def validate_diversion_document(target, method=None):
+	if target.doctype == "Delivery Note" and not target.get("vuna_shipment_diversion"):
+		from vuna_transport.services.execution.shipment_diversion_order_service import (
+			validate_unreserved_delivery,
+		)
+
+		validate_unreserved_delivery(target)
 	if target.doctype == "Stock Entry" and frappe.flags.get("vuna_diversion_receipt_proof"):
 		from vuna_transport.services.execution.shipment_diversion_execution import validate_delegated_receipt
 
@@ -571,8 +702,12 @@ def validate_diversion_document(target, method=None):
 
 			validate_delegated_receipt(target, proof.name)
 			return
-	doc = document_context(target.vuna_shipment_diversion)
 	kind = "Sales Return" if target.doctype == "Delivery Note" and target.is_return else target.doctype
+	doc = (
+		document_context(target.vuna_shipment_diversion, reconciling=True)
+		if kind == "Sales Return"
+		else document_context(target.vuna_shipment_diversion)
+	)
 	existing = existing_document(doc, kind)
 	if existing and existing.name != target.name:
 		frappe.throw(_("An active {0} already exists for this diversion.").format(kind))
@@ -589,7 +724,7 @@ def validate_diversion_document(target, method=None):
 				_("The Sales Return must reference the original customer, Delivery Note and Return Request.")
 			)
 		if any(
-			row.warehouse != doc.vehicle_warehouse
+			row.warehouse != (doc.get("_approved_vehicle_warehouse") or doc.vehicle_warehouse)
 			or row.dn_detail
 			!= next(item.delivery_note_item for item in doc.items if item.name == row.vuna_diversion_item)
 			for row in target.items
@@ -625,12 +760,33 @@ def validate_diversion_document(target, method=None):
 			order = existing_document(doc, "Sales Order")
 			if not order or order.docstatus != 1:
 				frappe.throw(_("Submit the diversion Sales Order before delivery."))
-			links = {row.name: row.vuna_diversion_item for row in order.items}
-			if any(
-				row.against_sales_order != order.name or links.get(row.so_detail) != row.vuna_diversion_item
-				for row in target.items
-			):
-				frappe.throw(_("Delivery rows must reference the diversion's submitted Sales Order."))
+			if doc.get("use_existing_sales_order"):
+				from vuna_transport.services.execution.shipment_diversion_order_service import (
+					validate_mapping,
+				)
+
+				order = frappe.get_doc("Sales Order", order.name, for_update=True)
+				validate_mapping(doc, order, exclude_note=target.name)
+				links = {row.name: row.get("sales_order_item") for row in doc.items}
+				originals = {row.name: row for row in order.items}
+				for row in target.items:
+					original = originals.get(row.so_detail)
+					if (
+						row.against_sales_order != order.name
+						or links.get(row.vuna_diversion_item) != row.so_detail
+						or not original
+						or row.uom != original.uom
+						or abs(flt(row.conversion_factor) - flt(original.conversion_factor)) > 1e-6
+					):
+						frappe.throw(_("Delivery rows must use their selected Sales Order rows and UOMs."))
+			else:
+				links = {row.name: row.vuna_diversion_item for row in order.items}
+				if any(
+					row.against_sales_order != order.name
+					or links.get(row.so_detail) != row.vuna_diversion_item
+					for row in target.items
+				):
+					frappe.throw(_("Delivery rows must reference the diversion's submitted Sales Order."))
 			check_customer_quality(doc, receipt)
 	if target.doctype != "Sales Order":
 		check_vehicle_stock(doc)
@@ -640,9 +796,13 @@ def guard_diversion_cancellation(doc, method=None):
 	from vuna_transport.services.execution.shipment_diversion_exceptions import require_no_followups
 	from vuna_transport.services.execution.shipment_diversion_execution import guard_execution_removal
 
+	if doc.get("execution_reallocation") and not doc.get("previous_diversion"):
+		frappe.throw(_("Undo the active vehicle handover before cancelling this diversion."))
 	require_no_followups(doc)
 	guard_execution_removal(doc)
 	for kind in DOCUMENT_FIELDS:
+		if kind == "Sales Order" and doc.get("use_existing_sales_order"):
+			continue
 		if kind == "Sales Return" and doc.get("previous_diversion"):
 			continue
 		if existing_document(doc, kind):
@@ -650,6 +810,12 @@ def guard_diversion_cancellation(doc, method=None):
 
 
 def prepare_document_removal(target, method=None):
+	if target.doctype == "Sales Order":
+		from vuna_transport.services.execution.shipment_diversion_order_service import (
+			guard_existing_order_removal,
+		)
+
+		guard_existing_order_removal(target)
 	if not target.get("vuna_shipment_diversion"):
 		return
 	doc = frappe.get_doc("Shipment Diversion", target.vuna_shipment_diversion, for_update=True)
@@ -669,6 +835,8 @@ def prepare_document_removal(target, method=None):
 		else (("Delivery Note",) if kind == "Sales Order" else ())
 	)
 	for dependent in dependents:
+		if dependent == "Sales Order" and doc.get("use_existing_sales_order"):
+			continue
 		if existing_document(doc, dependent):
 			frappe.throw(
 				_("Cancel and delete the onward {0} before reversing this document.").format(dependent)
@@ -685,11 +853,14 @@ def guard_diversion_quality_removal(qi, method=None):
 	if not name:
 		return
 	doc = frappe.get_doc("Shipment Diversion", name, for_update=True)
-	if existing_document(doc, "Delivery Note"):
+	origin = frappe.db.get_value("Delivery Note Item", qi.child_row_reference, "vuna_diversion_item")
+	if not origin:
+		return
+	reviews = redelivery_review_reasons(doc)
+	if reviews.get(origin) and existing_document(doc, "Delivery Note"):
 		frappe.throw(
 			_("Cancel and delete the diversion's onward Delivery Note before removing its quality clearance.")
 		)
-	origin = frappe.db.get_value("Delivery Note Item", qi.child_row_reference, "vuna_diversion_item")
 	if origin:
 		for name in frappe.get_all(
 			"Shipment Diversion",
@@ -697,9 +868,11 @@ def guard_diversion_quality_removal(qi, method=None):
 			pluck="name",
 		):
 			child = frappe.get_doc("Shipment Diversion", name)
-			if any(row.get("origin_diversion_item") == origin for row in child.items) and existing_document(
-				child, "Delivery Note"
-			):
+			child_reviews = redelivery_review_reasons(child)
+			if any(
+				row.get("origin_diversion_item") == origin and child_reviews.get(row.name)
+				for row in child.items
+			) and existing_document(child, "Delivery Note"):
 				frappe.throw(
 					_("Reverse the follow-up customer delivery before removing its quality clearance.")
 				)

@@ -7,8 +7,8 @@ from frappe import _
 from frappe.utils import add_days, flt, now_datetime, nowdate
 
 from vuna_transport.services.execution.multi_source_return_service import (
-	is_multi_source,
 	posted_stock,
+	uses_document_workflow,
 )
 from vuna_transport.services.execution.return_reference_service import resolve_source_documents, source_keys
 from vuna_transport.services.execution.return_source_items_service import SOURCE_FIELDS, _source_rows
@@ -171,17 +171,24 @@ def create_inspections(return_request: str) -> list[dict]:
 	require_doctype_permission("Return Inspection", "create")
 	frappe.db.get_value("Return Request", request.name, "name", for_update=True)
 	request.reload()
-	if request.docstatus != 1 or not is_multi_source(request):
-		frappe.throw(_("Use a submitted multi-source Return Request."))
+	if request.docstatus != 1 or request.status in ("Closed", "Cancelled"):
+		frappe.throw(_("Use a submitted, open Return Request."))
 	from vuna_transport.services.execution.depot_return_inspection_service import create_inspection
-	from vuna_transport.services.execution.return_v2_service import _create_sales_inspection
+	from vuna_transport.services.execution.return_v2_service import (
+		_create_sales_inspection,
+		sales_return_is_diverted,
+	)
 
 	result = []
 	frappe.db.savepoint("return_inspections")
 	try:
-		for doc in linked_documents(request):
+		from vuna_transport.services.execution.return_action_service import _receipts
+
+		for doc in _receipts(request):
 			if doc.docstatus != 1:
 				continue
+			if doc.doctype == "Delivery Note" and sales_return_is_diverted(doc.name):
+				continue  # A diversion's vehicle receipt must not be disposed again.
 			require_document_permission(doc, "read")
 			name = (
 				create_inspection(doc.name, request.name)
@@ -251,9 +258,22 @@ def inspection_item_query(
 
 
 def source_returned_rows(request, key):
-	return [
+	rows = [
 		row for row in request.items if (row.get("source_document_type"), row.get("source_document")) == key
 	]
+	if not request.get("receipt_outcomes"):
+		return rows
+	from copy import copy
+
+	from vuna_transport.services.execution.return_receipt_outcome_service import totals
+
+	decisions = totals(request)
+	result = []
+	for row in rows:
+		view = copy(row)
+		view.requested_return_qty = max(flt(row.requested_return_qty) - decisions[row.name]["declined"], 0)
+		result.append(view)
+	return result
 
 
 def collection_stock(request):
@@ -340,6 +360,10 @@ def source_commercial_complete(request, selected):
 	decision = selected.get("commercial_resolution")
 	if not source_complete(request, key):
 		return False
+	if request.get("receipt_outcomes") and all(
+		not flt(row.requested_return_qty) for row in source_returned_rows(request, key)
+	):
+		return True  # A manager declined every item; no goods were received or credited.
 	if decision == "No Further Action":
 		return bool(
 			selected.get("resolution_remarks") and selected.get("resolved_by") and selected.get("resolved_on")
@@ -417,7 +441,7 @@ def resolve_source(
 	request.reload()
 	key = source_type, source_name
 	if (
-		not is_multi_source(request)
+		not uses_document_workflow(request)
 		or request.docstatus != 1
 		or request.return_context == "Depot"
 		or request.status in ("Closed", "Cancelled")

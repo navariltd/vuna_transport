@@ -236,6 +236,7 @@ def post_pickup_stock(proof, prepare_only=False):
 	from vuna_transport.services.execution.allocation_transfer_service import (
 		resolve_vehicle_transit_warehouse,
 		set_allocation_stock_defaults,
+		trip_execution_resources,
 	)
 
 	if not any(flt(row.delivered_qty) > 0 for row in proof.items):
@@ -276,7 +277,7 @@ def post_pickup_stock(proof, prepare_only=False):
 			)
 		return entry.name
 	allocation = (
-		trip
+		trip_execution_resources(trip)
 		if task.get("return_request")
 		else frappe.get_doc(
 			"Vehicle Allocation", trip.vuna_current_vehicle_allocation or trip.vuna_vehicle_allocation
@@ -360,6 +361,8 @@ def post_pickup_stock(proof, prepare_only=False):
 
 
 def validate_pickup_stock(entry, method=None):
+	from vuna_transport.services.execution.allocation_transfer_service import trip_execution_resources
+
 	previous = entry.get_doc_before_save()
 	if previous and previous.get("vuna_return_pickup_proof") != entry.get("vuna_return_pickup_proof"):
 		frappe.throw(_("The return pickup POD link cannot be changed on a saved Stock Entry."))
@@ -386,7 +389,7 @@ def validate_pickup_stock(entry, method=None):
 
 		source_warehouse = _source_warehouse(_request)
 	allocation = (
-		trip
+		trip_execution_resources(trip)
 		if task.get("return_request")
 		else frappe.get_doc(
 			"Vehicle Allocation", trip.vuna_current_vehicle_allocation or trip.vuna_vehicle_allocation

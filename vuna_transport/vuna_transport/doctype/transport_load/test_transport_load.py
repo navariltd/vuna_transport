@@ -107,10 +107,24 @@ class TestTransportLoad(UnitTestCase):
 					sales_order_item="SOI-1",
 				)
 			],
-			[SimpleNamespace(name="SOI-1", qty=10, delivered_qty=4)],
+			[SimpleNamespace(name="SOI-1", qty=10, delivered_qty=4, conversion_factor=1)],
 		]
 
 		self.assertEqual(get_available_quantities(["DOI-1"]), {"DOI-1": 6})
+
+	@patch(
+		"vuna_transport.services.execution.shipment_diversion_order_service.pending_diversion_stock",
+		return_value={"SOI-1": 48},
+	)
+	@patch("vuna_transport.services.planning.load_validation_service.frappe.db.sql", return_value=[])
+	@patch("vuna_transport.services.planning.load_validation_service.frappe.get_all")
+	def test_pending_diversion_stock_is_converted_to_sales_order_uom(self, get_all, _sql, pending):
+		get_all.side_effect = [
+			[SimpleNamespace(name="DOI-1", transport_qty=10, sales_order_item="SOI-1")],
+			[SimpleNamespace(name="SOI-1", qty=10, delivered_qty=4, conversion_factor=24)],
+		]
+		self.assertEqual(get_available_quantities(["DOI-1"]), {"DOI-1": 4})
+		pending.assert_called_once_with(["SOI-1"])
 
 	@patch("vuna_transport.services.integrations.erpnext_integration.frappe.db.get_value")
 	def test_closed_sales_order_is_rejected_before_delivery_notes(self, get_value):

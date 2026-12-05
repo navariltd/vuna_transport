@@ -43,6 +43,9 @@ function fixture() {
     context
   );
   const buttons = new Map();
+  const buttonGroups = new Map();
+  const groups = [];
+  const primaryGroups = new Set();
   const visibility = new Map();
   const frm = {
     doc: {
@@ -71,18 +74,211 @@ function fixture() {
     refresh() {},
     toggle_display: (field, visible) => visibility.set(field, visible),
     set_intro() {},
-    add_custom_button: (label, action) => buttons.set(label, action),
+    add_custom_button: (label, action, group) => {
+      buttons.set(label, action);
+      buttonGroups.set(label, group);
+      if (group && !groups.includes(group)) groups.push(group);
+    },
     remove_custom_button: (label) => buttons.delete(label),
-    page: { set_inner_btn_group_as_primary() {} },
+    page: {
+      set_inner_btn_group_as_primary: (group) => primaryGroups.add(group),
+      get_inner_group_button: (group) => ({
+        label: group,
+        length: groups.includes(group) ? 1 : 0,
+        insertAfter(other) {
+          groups.splice(groups.indexOf(group), 1);
+          groups.splice(groups.indexOf(other.label) + 1, 0, group);
+        },
+      }),
+    },
   };
   return {
     frm,
     context,
     handlers: handlers["Return Request"],
     buttons,
+    buttonGroups,
+    groups,
+    primaryGroups,
     visibility,
   };
 }
+
+test("receipt recording is in the primary Create menu after Actions, including multi-source refresh", () => {
+  for (const multi of [false, true]) {
+    const f = fixture();
+    Object.assign(f.frm.doc, {
+      docstatus: 1,
+      return_context: "Customer",
+      status: "Awaiting Receipt",
+      process_version: "Custody and Inspection",
+      transport_arranged_by: "Company",
+      proof_of_delivery: "POD-1",
+      delivery_note: "DN-1",
+      items: [{ item_code: "MILK" }],
+      source_documents: multi ? [{}, {}] : [{}],
+    });
+    f.frm.is_new = () => false;
+    let triggered;
+    f.frm.trigger = (name) => {
+      triggered = name;
+    };
+    f.handlers.refresh(f.frm);
+    assert.equal(f.buttonGroups.get("Record Receipt Outcomes"), "Create");
+    assert.ok(f.primaryGroups.has("Create"));
+    assert.deepEqual(f.groups, ["Actions", "Create"]);
+    f.buttons.get("Record Receipt Outcomes")();
+    assert.equal(triggered, "record_receipt_outcome");
+  }
+});
+
+test("receipt recording is unavailable for draft, depot, closed, diversion and read-only requests", () => {
+  for (const changes of [
+    { docstatus: 0 },
+    { return_context: "Depot" },
+    { status: "Closed" },
+    { status: "Cancelled" },
+    { shipment_diversion: "SD-1" },
+    { readonly: true },
+  ]) {
+    const f = fixture();
+    Object.assign(
+      f.frm.doc,
+      {
+        docstatus: 1,
+        return_context: "Customer",
+        status: "Awaiting Receipt",
+        items: [{ item_code: "MILK" }],
+        source_documents: [{}, {}],
+      },
+      changes
+    );
+    if (changes.readonly) f.frm.perm = [{ write: 0 }];
+    f.handlers.refresh(f.frm);
+    assert.equal(f.buttons.has("Record Receipt Outcomes"), false);
+  }
+});
+
+test("reverse-linked diversions hide receipt recording while ordinary customer returns retain it", () => {
+  for (const diverted of [true, false]) {
+    const f = fixture();
+    Object.assign(f.frm.doc, {
+      name: "RR-2026-00016",
+      docstatus: 1,
+      return_context: "Customer",
+      status: "Awaiting Inspection",
+      shipment_diversion: null,
+      source_documents: [{}, {}],
+      items: [{ item_code: "MILK" }],
+      __onload: { has_receipt_diversion: diverted },
+    });
+    f.handlers.refresh(f.frm);
+    assert.equal(f.buttons.has("Record Receipt Outcomes"), !diverted);
+  }
+});
+
+test("existing work suppresses duplicate creation without adding reference-only toolbar actions", () => {
+  const f = fixture();
+  Object.assign(f.frm.doc, {
+    docstatus: 1,
+    return_context: "Customer",
+    status: "Awaiting Receipt",
+    source_documents: [{}, {}],
+    items: [{ item_code: "MILK" }],
+    __onload: {
+      return_actions: {
+        actions: {
+          record: { allowed: false },
+          receive: { allowed: false },
+          inspect: { allowed: false },
+          pickup: { allowed: false },
+        },
+        existing: {
+          return_drafts: [{ doctype: "Delivery Note", name: "RETURN-1" }],
+          returns: [{ doctype: "Delivery Note", name: "RETURN-2" }],
+          inspections: [{ doctype: "Return Inspection", name: "RI-1" }],
+          pickups: [{ doctype: "Transport Trip Task", name: "TASK-1" }],
+          demands: [{ doctype: "Transport Demand", name: "TD-1" }],
+          diversions: [{ doctype: "Shipment Diversion", name: "SD-1" }],
+        },
+        document_workflow: true,
+        notices: [],
+      },
+    },
+  });
+  f.handlers.refresh(f.frm);
+  assert.equal(f.buttons.has("Record Receipt Outcomes"), false);
+  assert.equal(f.buttons.has("Assign Pickup to Delivery Trip"), false);
+  assert.equal(f.buttons.has("Sales Return"), false);
+  assert.equal(
+    [...f.buttons.keys()].some((label) => label.startsWith("Open ")),
+    false
+  );
+  assert.equal(f.visibility.get("create_return_documents"), false);
+});
+
+test("eligible new work stays available beside existing receipts without posting anything", () => {
+  const f = fixture();
+  Object.assign(f.frm.doc, {
+    docstatus: 1,
+    return_context: "Customer",
+    status: "Awaiting Receipt",
+    items: [{ item_code: "MILK" }],
+    source_documents: [{}, {}],
+    __onload: {
+      return_actions: {
+        actions: {
+          record: { allowed: true },
+          receive: { allowed: true },
+          inspect: { allowed: true },
+        },
+        existing: { returns: [{ doctype: "Delivery Note", name: "RETURN-1" }] },
+        document_workflow: true,
+        notices: [],
+      },
+    },
+  });
+  let action;
+  f.frm.trigger = (value) => {
+    action = value;
+  };
+  f.handlers.refresh(f.frm);
+  assert.ok(f.buttons.has("Sales Return"));
+  assert.ok(f.buttons.has("Return Inspection"));
+  assert.equal(f.buttons.has("Open Sales Return"), false);
+  f.buttons.get("Sales Return")();
+  assert.equal(action, "create_return_documents");
+  assert.equal(f.visibility.get("create_return_inspections"), true);
+});
+
+test("setup explanations are escaped and unavailable actions remain hidden", () => {
+  const f = fixture();
+  Object.assign(f.frm.doc, {
+    docstatus: 1,
+    return_context: "Customer",
+    status: "Awaiting Receipt",
+    items: [{ item_code: "MILK" }],
+    source_documents: [{}, {}],
+    __onload: {
+      return_actions: {
+        actions: {},
+        existing: {},
+        document_workflow: true,
+        notices: ["Choose <warehouse>"],
+      },
+    },
+  });
+  f.context.frappe.utils = {
+    escape_html: (text) => text.replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
+  };
+  let intro;
+  f.frm.set_intro = (text) => {
+    intro = text;
+  };
+  f.handlers.refresh(f.frm);
+  assert.equal(intro, "Choose &lt;warehouse&gt;");
+  assert.equal(f.buttons.has("Record Receipt Outcomes"), false);
+});
 
 test("switching either return origin clears source state before refresh and preserves shared details", async () => {
   for (const origin of ["Customer", "Depot"]) {
@@ -288,5 +484,5 @@ test("submitted manual depot returns expose Desk stock receipt and explain missi
   assert.ok(state.buttons.has("Return Stock Entry"));
   assert.ok(state.buttons.has("Assign Pickup to Delivery Trip"));
   state.buttons.get("Assign Pickup to Delivery Trip")();
-  assert.match(message, /Delivery Method arranged by Company/);
+  assert.match(message, /company-arranged Delivery Method/);
 });

@@ -25,10 +25,15 @@ def sales_inspection_reference(inspection):
 	return "Delivery Note", inspection.sales_return, "delivery_note_item"
 
 
+def sales_return_is_diverted(sales_return):
+	return bool(
+		sales_return
+		and frappe.db.exists("Shipment Diversion", {"sales_return": sales_return, "docstatus": ["!=", 2]})
+	)
+
+
 def _validate_return_inspection_sales_return(inspection) -> None:
-	if inspection.sales_return and frappe.db.exists(
-		"Shipment Diversion", {"sales_return": inspection.sales_return, "docstatus": ["!=", 2]}
-	):
+	if sales_return_is_diverted(inspection.sales_return):
 		frappe.throw(
 			_(
 				"This vehicle receipt is committed to a Shipment Diversion. Record its Quality Inspection on the Sales Return or inspect the receiving depot's return case; do not move the same stock again."

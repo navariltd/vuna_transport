@@ -13,6 +13,7 @@ class TestDiversionExecution(TestCase):
 	def setUp(self):
 		self.framework = self.enterContext(patch.object(service, "frappe"))
 		self.framework.flags = frappe._dict()
+		self.framework._dict = frappe._dict
 		self.framework.db.exists.return_value = False
 		self.framework.db.get_value.return_value = None
 		self.framework.throw.side_effect = lambda message, *a, **k: self.fail_rule(message)
@@ -94,9 +95,131 @@ class TestDiversionExecution(TestCase):
 		self.target.docstatus = 1
 		self.framework.db.commit.assert_not_called()
 
+	def receipt_stock(self, available, *, serial=""):
+		from vuna_transport.services.execution import shipment_diversion_documents as documents
+		from vuna_transport.services.execution import vehicle_inventory_service as inventory
+
+		self.doc.vehicle = "REPLACEMENT"
+		entry = Document(
+			items=[
+				Document(
+					item_code="Milk",
+					transfer_qty=12,
+					batch_no="BATCH",
+					serial_no=serial,
+					serial_and_batch_bundle=None,
+				)
+			]
+		)
+		self.framework.db.get_value.return_value = 999
+		with (
+			patch.object(inventory, "dimensioned_warehouse", return_value=True),
+			patch.object(inventory, "vehicle_stock_balance", side_effect=available) as balance,
+			patch.object(service, "check_vehicle_stock", wraps=documents.check_vehicle_stock),
+		):
+			service._check_receipt_vehicle_stock(entry, self.doc)
+		return balance
+
+	def test_partial_receipt_checks_actual_quantity_on_current_vehicle(self):
+		balance = self.receipt_stock(lambda *args, **kwargs: 12)
+		self.assertTrue(balance.called)
+		self.assertTrue(all(call.args[2] == "REPLACEMENT" for call in balance.call_args_list))
+		self.assertEqual(self.doc.items[0].stock_qty, 48)
+		self.assertTrue(self.framework.db.get_value.call_args.kwargs["for_update"])
+
+	def test_pooled_stock_does_not_cover_vehicle_receipt_shortage(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.receipt_stock(lambda *args, **kwargs: 11)
+
+	def test_receipt_requires_batch_stock_on_this_vehicle(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.receipt_stock(lambda *args, **kwargs: 0 if kwargs.get("batch") else 100)
+
+	def test_receipt_requires_serial_stock_on_this_vehicle(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.receipt_stock(lambda *args, **kwargs: 0 if kwargs.get("serial") else 100, serial="SERIAL")
+
 	def test_assignment_retry_does_not_create_more_stops_or_tasks(self):
 		self.framework.db.get_value.return_value = "Existing Task"
 		self.assertEqual(service.add_diversion_to_trip("SD"), "Existing Task")
+		self.assertFalse(self.created)
+
+	def assign(self, confirmed=False):
+		with patch("vuna_transport.services.execution.shipment_diversion_service._lock_diversion_source"):
+			return service.assign_diversion_to_trip("SD", confirm_reopen=confirmed)
+
+	def test_unified_action_adds_to_active_trip_without_resuming(self):
+		with patch.object(service, "resume_original_trip") as resume:
+			result = self.assign()
+		self.assertEqual(result["task"], "NEW-Transport Trip Task")
+		self.assertFalse(result["requires_confirmation"])
+		resume.assert_not_called()
+
+	def test_unified_action_requests_confirmation_without_reopening_completed_trip(self):
+		self.trip.status = "Completed"
+		with patch.object(service, "resume_original_trip") as resume:
+			self.assertEqual(self.assign(), {"trip": "TRIP", "requires_confirmation": True})
+		resume.assert_not_called()
+		self.assertFalse(self.created)
+		self.framework.db.savepoint.assert_not_called()
+
+	def test_completion_timestamp_requires_confirmation_even_if_status_is_stale(self):
+		self.trip.vuna_actual_completion = "Previous completion"
+		self.assertTrue(self.assign()["requires_confirmation"])
+		self.assertFalse(self.created)
+
+	def test_confirmation_does_not_approve_a_draft_diversion(self):
+		self.doc.docstatus = 0
+		with self.assertRaisesRegex(ValueError, "Approve the Shipment Diversion"):
+			self.assign(True)
+		self.assertFalse(self.created)
+
+	def test_confirmed_action_reopens_and_adds_with_one_transaction(self):
+		self.trip.status = "Completed"
+
+		def resume(name):
+			self.trip.status = "In Transit"
+			self.trip.vuna_actual_completion = None
+
+		with patch.object(service, "resume_original_trip", side_effect=resume) as resumed:
+			result = self.assign(True)
+		resumed.assert_called_once_with("SD")
+		self.assertEqual(result["task"], "NEW-Transport Trip Task")
+		self.framework.db.savepoint.assert_called_once_with("assign_diversion_trip")
+		self.framework.db.commit.assert_not_called()
+
+	def test_failed_assignment_rolls_back_trip_reopening(self):
+		self.trip.status = "Completed"
+		with (
+			patch.object(service, "resume_original_trip"),
+			patch.object(service, "add_diversion_to_trip", side_effect=ValueError("Onward document missing")),
+		):
+			with self.assertRaisesRegex(ValueError, "Onward document missing"):
+				self.assign(True)
+		self.framework.db.rollback.assert_called_once_with(save_point="assign_diversion_trip")
+
+	def test_unified_action_preserves_availability_rejection_before_creating_stops(self):
+		self.trip.status = "Completed"
+		with patch.object(service, "resume_original_trip", side_effect=ValueError("Driver unavailable")):
+			with self.assertRaisesRegex(ValueError, "Driver unavailable"):
+				self.assign(True)
+		self.assertFalse(self.created)
+		self.framework.db.rollback.assert_called_once()
+
+	def test_cancelled_trip_cannot_be_reopened_even_with_confirmation(self):
+		self.trip.status = "Cancelled"
+		with patch.object(service, "resume_original_trip") as resume:
+			with self.assertRaisesRegex(ValueError, "cancelled trip"):
+				self.assign(True)
+		resume.assert_not_called()
+
+	def test_unified_action_retry_reuses_assignment_without_reopening(self):
+		self.framework.db.get_value.return_value = "Existing Task"
+		self.trip.status = "Completed"
+		with patch.object(service, "resume_original_trip") as resume:
+			result = self.assign(True)
+		self.assertEqual(result["task"], "Existing Task")
+		resume.assert_not_called()
 		self.assertFalse(self.created)
 
 	def test_customer_requires_submitted_onward_note(self):

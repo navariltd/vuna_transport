@@ -11,6 +11,7 @@ from frappe.utils import flt, getdate, nowdate
 
 from vuna_transport.services.routing.distance_estimation_service import estimate_delivery_load_distance
 from vuna_transport.services.routing.load_location_service import get_load_planning_locations
+from vuna_transport.services.shared.master_lifecycle_service import require_active_cost_structure
 from vuna_transport.services.shared.measurement_service import convert_measurement, get_transport_uoms
 from vuna_transport.services.shared.security_service import (
 	require_company_access,
@@ -110,6 +111,7 @@ def get_applicable_cost_structure_assignment(vehicle, company, date=None):
 	cost_structure = getattr(vehicle, "vuna_transport_cost_structure", None)
 	if not cost_structure:
 		return None
+	require_active_cost_structure(cost_structure, company)
 
 	profiles = frappe.get_all(
 		"Transport Cost Structure Assignment",
@@ -158,6 +160,7 @@ def get_applicable_cost_structure_assignment(vehicle, company, date=None):
 
 def get_applicable_cost_structure_assignment_for_load(load, cost_structure, date=None, vehicle_category=None):
 	"""Resolve a load-level assignment without requiring a physical Vehicle."""
+	require_active_cost_structure(cost_structure, load.company)
 	date = getdate(date or getattr(load, "dispatch_date", None) or nowdate())
 	profiles = frappe.get_all(
 		"Transport Cost Structure Assignment",

@@ -36,6 +36,7 @@ class TestTransportSettingsBootstrap(unittest.TestCase):
 			patch.object(install, "ensure_transport_uoms"),
 			patch.object(install, "normalize_transport_cost_natures"),
 			patch.object(install, "ensure_delivery_methods"),
+			patch.object(install, "ensure_vehicle_inventory"),
 			patch.object(install.frappe, "get_single", return_value=settings),
 			patch.object(install.frappe.db, "exists", return_value=True),
 			patch.object(install.frappe.db, "commit"),

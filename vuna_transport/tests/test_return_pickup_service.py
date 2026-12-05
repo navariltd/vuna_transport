@@ -162,3 +162,106 @@ class TestReturnPickupProof(unittest.TestCase):
 		self.row.serial_no = "S1\nOTHER"
 		with self.assertRaises(ValueError):
 			service.validate_pickup_proof(self.proof)
+
+
+class TestDirectPickupCurrentResources(unittest.TestCase):
+	def setUp(self):
+		from unittest.mock import MagicMock
+
+		from vuna_transport.tests.test_shipment_diversion_documents import Document
+
+		self.framework = self.enterContext(patch.object(service, "frappe"))
+		self.framework.db.get_value.return_value = None
+		self.framework.db.exists.return_value = False
+		self.framework.throw.side_effect = lambda message, *args: (_ for _ in ()).throw(ValueError(message))
+		self.enterContext(patch.object(service, "_", side_effect=lambda text: text))
+		self.trip = Document(
+			company="Company",
+			vehicle="OLD",
+			driver="OLD-DRIVER",
+			vuna_current_vehicle="NEW",
+			vuna_current_driver="NEW-DRIVER",
+		)
+		self.request = Document(name="RR", return_context="Depot", source_warehouse="Depot")
+		self.task = Document(name="TASK", return_request="RR")
+		self.proof = Document(
+			name="POD",
+			company="Company",
+			docstatus=1,
+			proof_type="Return Pickup",
+			transport_trip_task="TASK",
+			items=[
+				Document(
+					item_code="Milk",
+					source_row="RRI",
+					delivered_qty=1,
+					stock_qty=12,
+					uom="Carton",
+					stock_uom="Pcs",
+					conversion_factor=12,
+					batch_no=None,
+					serial_no="",
+				)
+			],
+		)
+		self.entry = Document(
+			name="SE",
+			doctype="Stock Entry",
+			docstatus=0,
+			flags=frappe._dict(ignore_permissions=True),
+			items=[],
+			insert=MagicMock(),
+		)
+		self.entry.update = lambda values: [setattr(self.entry, key, value) for key, value in values.items()]
+		self.framework.new_doc.return_value = self.entry
+		self.framework.get_doc.return_value = self.task
+		self.enterContext(
+			patch.object(service, "pickup_context", return_value=(self.trip, None, self.request, None))
+		)
+		self.enterContext(
+			patch(
+				"vuna_transport.services.execution.direct_return_pickup_service._source_warehouse",
+				return_value="Depot",
+			)
+		)
+		self.resolve = self.enterContext(
+			patch(
+				"vuna_transport.services.execution.allocation_transfer_service.resolve_vehicle_transit_warehouse",
+				side_effect=lambda resources, **kwargs: "NEW-WH" if resources.vehicle == "NEW" else "OLD-WH",
+			)
+		)
+		self.defaults = self.enterContext(
+			patch(
+				"vuna_transport.services.execution.allocation_transfer_service.set_allocation_stock_defaults"
+			)
+		)
+		self.enterContext(
+			patch(
+				"vuna_transport.services.execution.transfer_execution_service._lock_task",
+				return_value=self.task,
+			)
+		)
+
+	def test_draft_pickup_stock_and_dimension_defaults_use_current_resources(self):
+		self.assertEqual(service.post_pickup_stock(self.proof, prepare_only=True), "SE")
+		self.assertEqual(self.entry.to_warehouse, "NEW-WH")
+		resources = self.defaults.call_args.args[1]
+		self.assertEqual((resources.vehicle, resources.driver), ("NEW", "NEW-DRIVER"))
+		self.assertEqual((self.trip.vehicle, self.trip.driver), ("OLD", "OLD-DRIVER"))
+
+	def test_non_reallocated_trip_keeps_original_resources(self):
+		self.trip.vuna_current_vehicle = self.trip.vuna_current_driver = None
+		service.post_pickup_stock(self.proof, prepare_only=True)
+		self.assertEqual(self.entry.to_warehouse, "OLD-WH")
+		self.assertEqual(self.defaults.call_args.args[1].driver, "OLD-DRIVER")
+
+	def test_pickup_validation_rejects_stale_original_vehicle_warehouse(self):
+		self.framework.get_doc.return_value = self.proof
+		self.entry.vuna_return_pickup_proof = "POD"
+		self.entry.company = "Company"
+		self.entry.add_to_transit = 1
+		self.entry.outgoing_stock_entry = None
+		self.entry.purpose = self.entry.stock_entry_type = "Material Transfer"
+		self.entry.from_warehouse, self.entry.to_warehouse = "Depot", "OLD-WH"
+		with self.assertRaisesRegex(ValueError, "assigned vehicle"):
+			service.validate_pickup_stock(self.entry)

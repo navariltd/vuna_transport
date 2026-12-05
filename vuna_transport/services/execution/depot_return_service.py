@@ -226,8 +226,9 @@ def depot_return_state(request):
 	diverted_by_item = dict.fromkeys(by_item, 0.0)
 	if request.get("shipment_diversion"):
 		from vuna_transport.services.execution.shipment_diversion_followup import completed_followup_stock
+		from vuna_transport.services.execution.shipment_diversion_reallocation import execution_view
 
-		parent = frappe.get_doc("Shipment Diversion", request.shipment_diversion)
+		parent = execution_view(frappe.get_doc("Shipment Diversion", request.shipment_diversion))
 		onward = completed_followup_stock(parent.name)
 		proof = frappe.get_doc("Proof of Delivery", request.proof_of_delivery)
 		sources = {row.name: row.source_row for row in proof.items}

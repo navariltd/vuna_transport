@@ -7,6 +7,28 @@ from vuna_transport.services.execution.shipment_diversion_service import validat
 
 
 class ShipmentDiversion(Document):
+	def onload(self):
+		from vuna_transport.services.execution.shipment_diversion_reallocation import execution_view
+
+		if (
+			self.docstatus != 1
+			or self.get("execution_task")
+			or self.status != "Approved"
+			or self.get("previous_diversion")
+		):
+			return
+		trip = frappe.get_doc("Delivery Trip", self.delivery_trip)
+		view = execution_view(self)
+		self.set_onload(
+			"reallocation_available",
+			trip.docstatus == 1
+			and trip.status != "Cancelled"
+			and (
+				(trip.get("vuna_current_vehicle") or trip.vehicle) != view.vehicle
+				or (trip.get("vuna_current_driver") or trip.driver) != view.driver
+			),
+		)
+
 	def validate(self):
 		validate_shipment_diversion(self)
 		self.status = "Approved" if self.docstatus == 1 else "Draft"

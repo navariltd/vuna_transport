@@ -37,10 +37,12 @@
   "original_customer",
   "sales_return",
   "sales_order",
+  "use_existing_sales_order",
   "onward_delivery_note",
   "stock_entry",
   "execution_task",
   "execution_stop",
+  "execution_reallocation",
   "trip_resumed_by",
   "trip_resumed_on",
   "amended_from"
@@ -224,8 +226,23 @@
    "label": "Connections",
    "show_dashboard": 1
   },
-  {"fieldname":"previous_diversion","fieldtype":"Link","label":"Previous Diversion","options":"Shipment Diversion","read_only":1,"no_copy":1,"search_index":1},
-  {"fieldname":"previous_proof_of_delivery","fieldtype":"Link","label":"Previous Delivery Proof","options":"Proof of Delivery","read_only":1,"no_copy":1},
+  {
+   "fieldname": "previous_diversion",
+   "fieldtype": "Link",
+   "label": "Previous Diversion",
+   "options": "Shipment Diversion",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "previous_proof_of_delivery",
+   "fieldtype": "Link",
+   "label": "Previous Delivery Proof",
+   "options": "Proof of Delivery",
+   "read_only": 1,
+   "no_copy": 1
+  },
   {
    "fieldname": "proof_of_delivery",
    "search_index": 1,
@@ -258,10 +275,19 @@
   {
    "fieldname": "sales_order",
    "fieldtype": "Link",
-   "label": "New Customer Sales Order",
+   "label": "Customer Sales Order",
    "options": "Sales Order",
    "read_only": 1,
    "no_copy": 1
+  },
+  {
+   "fieldname": "use_existing_sales_order",
+   "fieldtype": "Check",
+   "label": "Using Existing Sales Order",
+   "read_only": 1,
+   "default": "0",
+   "no_copy": 1,
+   "depends_on": "sales_order"
   },
   {
    "fieldname": "onward_delivery_note",
@@ -317,10 +343,18 @@
    "read_only": 1,
    "no_copy": 1,
    "print_hide": 1
+  },
+  {
+   "fieldname": "execution_reallocation",
+   "fieldtype": "Link",
+   "options": "Shipment Diversion Reallocation",
+   "label": "Active Vehicle Handover",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "links": [],
- "modified": "2026-11-16 12:24:24.385641",
+ "modified": "2026-12-05 14:37:31.957571",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Shipment Diversion",

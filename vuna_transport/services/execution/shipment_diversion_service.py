@@ -28,12 +28,20 @@ def get_shipment_diversion_context(return_request: str) -> dict:
 	return _get_shipment_diversion_context(return_request)
 
 
-def _get_shipment_diversion_context(return_request, for_update=False, allow_resolved=False):
+def _get_shipment_diversion_context(
+	return_request, for_update=False, allow_resolved=False, resource_snapshot=None
+):
 	def read(doctype, name):
 		return frappe.get_doc(doctype, name, for_update=True) if for_update else frappe.get_doc(doctype, name)
 
 	request = read("Return Request", return_request)
 	_require_dispatcher(request)
+	if request.get("receipt_outcomes"):
+		frappe.throw(
+			_(
+				"Receipt outcomes have already started for this return. Complete its receipt workflow instead of diverting the shipment."
+			)
+		)
 	if (
 		request.docstatus != 1
 		or request.status == "Cancelled"
@@ -75,7 +83,14 @@ def _get_shipment_diversion_context(return_request, for_update=False, allow_reso
 	require_document_permission(trip, "write")
 	if trip.company != request.company:
 		frappe.throw(_("The original trip must belong to the Return Request company."))
-	warehouse = resolve_vehicle_transit_warehouse(trip) if trip.vehicle else None
+	resources = resource_snapshot or trip
+	warehouse = (
+		resource_snapshot["vehicle_warehouse"]
+		if resource_snapshot
+		else resolve_vehicle_transit_warehouse(trip)
+		if trip.vehicle
+		else None
+	)
 	blockers = []
 
 	def block(code, message):
@@ -86,7 +101,7 @@ def _get_shipment_diversion_context(return_request, for_update=False, allow_reso
 			"trip_not_active",
 			"The original trip is not active. A controlled trip-resumption decision is required.",
 		)
-	if not trip.vehicle or not trip.driver:
+	if not resources.get("vehicle") or not resources.get("driver"):
 		block("missing_vehicle_or_driver", "The trip needs an assigned vehicle and driver.")
 	events = request.get("custody_events") or []
 	if (
@@ -151,9 +166,14 @@ def _get_shipment_diversion_context(return_request, for_update=False, allow_reso
 		"proof_of_delivery": pod.name,
 		"delivery_note": note.name,
 		"delivery_trip": trip.name,
-		"vehicle": trip.vehicle,
-		"driver": trip.driver,
+		"trip_can_reopen": trip.docstatus == 1
+		and trip.status != "Cancelled"
+		and bool(trip.status == "Completed" or trip.get("vuna_actual_completion")),
+		"vehicle": resources.get("vehicle"),
+		"driver": resources.get("driver"),
 		"vehicle_warehouse": warehouse,
+		"current_vehicle": trip.get("vuna_current_vehicle") or trip.vehicle,
+		"current_driver": trip.get("vuna_current_driver") or trip.driver,
 		"recorded_custody": request.get("custody"),
 		"items": items,
 		"sales_return": stock_return.name if stock_return else None,
@@ -294,7 +314,7 @@ def _lock_diversion_source(return_request):
 	frappe.db.get_value("Return Request", request.name, "name", for_update=True)
 
 
-def _diversion_context_checks(context, custody_confirmed=False, submitting=False):
+def _diversion_context_checks(context, custody_confirmed=False, submitting=False, allow_trip_reopen=False):
 	if context["recorded_custody"] not in (None, "", "Unknown", "Still With Vehicle"):
 		frappe.throw(
 			_("Recorded custody places these goods elsewhere. Reconcile the handover before diversion.")
@@ -302,7 +322,9 @@ def _diversion_context_checks(context, custody_confirmed=False, submitting=False
 	for issue in context["blockers"]:
 		if issue["code"] == "custody_unconfirmed" and (not submitting or custody_confirmed):
 			continue
-		if issue["code"] == "trip_not_active" and not submitting:
+		if issue["code"] == "trip_not_active" and (
+			not submitting or (allow_trip_reopen and context.get("trip_can_reopen"))
+		):
 			continue
 		frappe.throw(issue["message"])
 	if submitting and not custody_confirmed:
@@ -358,12 +380,22 @@ def validate_diversion_destination(doc, original_customer):
 
 def validate_shipment_diversion(doc):
 	_lock_diversion_source(doc.return_request)
+	from vuna_transport.services.execution.shipment_diversion_reallocation import source_context
+
 	context = (
-		_get_shipment_diversion_context(doc.return_request, for_update=True, allow_resolved=True)
-		if doc.get("previous_diversion")
-		else _get_shipment_diversion_context(doc.return_request, for_update=True)
+		source_context(doc)
+		if doc.get("execution_reallocation")
+		else (
+			_get_shipment_diversion_context(doc.return_request, for_update=True, allow_resolved=True)
+			if doc.get("previous_diversion")
+			else _get_shipment_diversion_context(doc.return_request, for_update=True)
+		)
 	)
 	previous = doc.get_doc_before_save()
+	if (not previous or previous.get("docstatus", 0) == 0 or doc.docstatus == 0) and (
+		doc.get("use_existing_sales_order") or any(row.get("sales_order_item") for row in doc.items)
+	):
+		frappe.throw(_("Select an existing Sales Order using the action after approving this diversion."))
 	if previous and previous.return_request != doc.return_request:
 		frappe.throw(_("A saved diversion cannot be moved to a different Return Request."))
 	if previous and any(
@@ -390,7 +422,9 @@ def validate_shipment_diversion(doc):
 	doc.original_customer = context["customer"]
 	if doc.docstatus == 0:
 		doc.sales_return = context["sales_return"]
-	_diversion_context_checks(context, bool(cint(doc.custody_confirmed)), submitting=doc.docstatus == 1)
+	_diversion_context_checks(
+		context, bool(cint(doc.custody_confirmed)), submitting=doc.docstatus == 1, allow_trip_reopen=True
+	)
 	doc.eligibility_notes = "\n".join(
 		issue["message"]
 		for issue in context["blockers"]
