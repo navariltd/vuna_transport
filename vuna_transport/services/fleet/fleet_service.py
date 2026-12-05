@@ -201,7 +201,16 @@ def _validate_vehicle_cost_structure(doc):
 	if structure.docstatus != 1:
 		frappe.throw(_("Transport Cost Structure {0} must be submitted.").format(structure_name))
 	if structure.disabled:
-		frappe.throw(_("Disabled Transport Cost Structure {0} cannot be assigned.").format(structure_name))
+		previous_getter = getattr(doc, "get_doc_before_save", None)
+		previous = previous_getter() if callable(previous_getter) else None
+		unchanged = previous and all(
+			getattr(previous, field, None) == getattr(doc, field, None)
+			for field in ("vuna_transport_cost_structure", "company", "vuna_vehicle_owner")
+		)
+		if not unchanged:
+			frappe.throw(
+				_("Disabled Transport Cost Structure {0} cannot be assigned.").format(structure_name)
+			)
 	if structure.company and doc.company and structure.company != doc.company:
 		frappe.throw(
 			_("Transport Cost Structure {0} belongs to Company {1}.").format(

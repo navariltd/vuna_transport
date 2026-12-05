@@ -7,6 +7,16 @@ from frappe.model.document import Document
 
 
 class TransportCostStructure(Document):
+	def before_cancel(self):
+		from vuna_transport.services.shared.master_lifecycle_service import guard_cost_structure_removal
+
+		guard_cost_structure_removal(self)
+
+	def on_trash(self):
+		from vuna_transport.services.shared.master_lifecycle_service import guard_cost_structure_removal
+
+		guard_cost_structure_removal(self)
+
 	def before_validate(self):
 		for row in self.components:
 			if row.cost_component:

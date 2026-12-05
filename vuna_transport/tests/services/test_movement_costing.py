@@ -326,6 +326,9 @@ class TestCombinedMovementCosts(TestCase):
 
 
 class TestCostAssignmentScope(TestCase):
+	def setUp(self):
+		self.enterContext(patch.object(costing, "require_active_cost_structure"))
+
 	def test_restricted_assignment_cannot_fall_back_to_matching_category(self):
 		vehicle = SimpleNamespace(
 			name="Truck",

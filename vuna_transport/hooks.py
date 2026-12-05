@@ -144,6 +144,10 @@ after_install = "vuna_transport.install.after_install"
 # Hook on document methods and events
 
 doc_events = {
+	"Warehouse": {
+		"validate": "vuna_transport.services.shared.master_lifecycle_service.guard_warehouse_change",
+		"on_trash": "vuna_transport.services.shared.master_lifecycle_service.guard_warehouse_removal",
+	},
 	"Stock Ledger Entry": {
 		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.validate_vehicle_ledger",
 	},
