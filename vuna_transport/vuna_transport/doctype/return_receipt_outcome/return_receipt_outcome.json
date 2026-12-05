@@ -1,0 +1,271 @@
+{
+ "doctype": "DocType",
+ "name": "Return Receipt Outcome",
+ "module": "Vuna Transport",
+ "creation": "2026-12-04 11:29:45.716129",
+ "modified": "2026-12-04 11:29:45.716129",
+ "owner": "Administrator",
+ "modified_by": "Administrator",
+ "engine": "InnoDB",
+ "istable": 1,
+ "editable_grid": 1,
+ "field_order": [
+  "return_request_item",
+  "item_code",
+  "received_qty",
+  "refused_qty",
+  "uom",
+  "reason",
+  "status",
+  "custody_section",
+  "custody",
+  "vehicle",
+  "custodian",
+  "remarks",
+  "resolution_section",
+  "resolution",
+  "resolution_custody",
+  "resolution_custodian",
+  "resolution_remarks",
+  "resolved_by",
+  "resolved_on",
+  "audit_section",
+  "return_warehouse",
+  "conversion_factor",
+  "source_document_type",
+  "source_document",
+  "recorded_by",
+  "recorded_on",
+  "cancelled_by",
+  "cancelled_on",
+  "cancellation_reason",
+  "request_id"
+ ],
+ "fields": [
+  {
+   "fieldname": "return_request_item",
+   "fieldtype": "Link",
+   "options": "Return Request Item",
+   "label": "Return Item",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "item_code",
+   "fieldtype": "Link",
+   "options": "Item",
+   "label": "Item",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "received_qty",
+   "fieldtype": "Float",
+   "label": "Received for Return",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1,
+   "non_negative": 1
+  },
+  {
+   "fieldname": "refused_qty",
+   "fieldtype": "Float",
+   "label": "Refused",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1,
+   "non_negative": 1
+  },
+  {
+   "fieldname": "uom",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "label": "UOM",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Link",
+   "options": "Rejection Reason",
+   "label": "Receipt Refusal Reason",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "options": "Recorded\nCancelled",
+   "label": "Status",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1,
+   "default": "Recorded"
+  },
+  {
+   "fieldname": "custody_section",
+   "fieldtype": "Section Break",
+   "label": "Refused Goods"
+  },
+  {
+   "fieldname": "custody",
+   "fieldtype": "Select",
+   "options": "\nVehicle\nCustomer\nOther",
+   "label": "Goods Remain With",
+   "read_only": 1
+  },
+  {
+   "fieldname": "vehicle",
+   "fieldtype": "Link",
+   "options": "Vehicle",
+   "label": "Vehicle",
+   "read_only": 1
+  },
+  {
+   "fieldname": "custodian",
+   "fieldtype": "Data",
+   "label": "Responsible Person / Location",
+   "read_only": 1
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Receipt Remarks",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolution_section",
+   "fieldtype": "Section Break",
+   "label": "Refusal Resolution"
+  },
+  {
+   "fieldname": "resolution",
+   "fieldtype": "Select",
+   "options": "\nReturn Declined\nRe-presented for Receipt",
+   "label": "Resolution",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolution_custody",
+   "fieldtype": "Select",
+   "options": "\nCustomer\nOther",
+   "label": "Final Custody",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolution_custodian",
+   "fieldtype": "Data",
+   "label": "Final Responsible Person / Location",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolution_remarks",
+   "fieldtype": "Small Text",
+   "label": "Resolution Remarks",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolved_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Resolved By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolved_on",
+   "fieldtype": "Datetime",
+   "label": "Resolved On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "audit_section",
+   "fieldtype": "Section Break",
+   "label": "Receipt Details",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "return_warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "label": "Receiving Warehouse",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "conversion_factor",
+   "fieldtype": "Float",
+   "label": "Stock Conversion Factor",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_document_type",
+   "fieldtype": "Select",
+   "options": "\nDelivery Note\nSales Invoice",
+   "label": "Original Source Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_document",
+   "fieldtype": "Dynamic Link",
+   "options": "source_document_type",
+   "label": "Original Source",
+   "read_only": 1
+  },
+  {
+   "fieldname": "recorded_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Recorded By",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "recorded_on",
+   "fieldtype": "Datetime",
+   "label": "Recorded On",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "cancelled_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Cancelled By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancelled_on",
+   "fieldtype": "Datetime",
+   "label": "Cancelled On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancellation_reason",
+   "fieldtype": "Small Text",
+   "label": "Cancellation Reason",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_id",
+   "fieldtype": "Data",
+   "label": "Request ID",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
+  }
+ ],
+ "permissions": [],
+ "links": [],
+ "actions": [],
+ "states": [],
+ "sort_field": "idx",
+ "sort_order": "ASC",
+ "row_format": "Dynamic"
+}

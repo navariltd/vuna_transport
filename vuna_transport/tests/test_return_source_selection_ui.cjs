@@ -111,7 +111,7 @@ test("depot sources retain the receipt query and warehouse filter", () => {
   state.frm.doc.source_warehouse = "Depot";
   state.selected.document_type = "Stock Entry";
   const result = state.queries.source_document(state.frm.doc, "Row", "ROW");
-  assert.ok(result.query.endsWith("get_depot_receipt_query"));
+  assert.ok(result.query.endsWith("get_return_source_query"));
   assert.equal(result.filters.warehouse, "Depot");
 });
 
@@ -136,14 +136,18 @@ test("customer-only queries stay empty and silent in Depot mode or without a cus
   }
 });
 
-test("return origin has a business label and delivery method is optional for every return", () => {
+test("return origin has a business label and collection details are mandatory without defaulting the method", () => {
   const fields = definition("return_request").fields;
   assert.equal(
     fields.find((field) => field.fieldname === "return_context").label,
     "Return From"
   );
   const method = fields.find((field) => field.fieldname === "delivery_method");
-  assert.ok(!method.reqd);
+  assert.equal(method.reqd, 1);
+  assert.equal(
+    fields.find((field) => field.fieldname === "return_warehouse").reqd,
+    1
+  );
   assert.ok(!method.default);
   assert.ok(!method.mandatory_depends_on);
 });

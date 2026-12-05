@@ -141,6 +141,27 @@ class TestUnplannedCollection(unittest.TestCase):
 		)
 		self.framework.new_doc.assert_not_called()
 
+	def test_depot_case_from_completed_collection_supplies_required_collection_details(self):
+		self.proof.collection_warehouse = "Depot"
+		self.row.name, self.row.item_name = "PODI-1", "Milk"
+		self.row.stock_uom, self.row.conversion_factor = "Pcs", 10
+		self.framework.get_doc.side_effect = None
+		self.framework.get_doc.return_value = self.proof
+		request = self.framework.new_doc.return_value
+		request.name = "RR-1"
+		with (
+			patch.object(service, "_require_dispatch_review"),
+			patch.object(service, "_validate_warehouses"),
+			patch.object(service, "review_collection") as review,
+			patch("vuna_transport.services.shared.security_service.require_doctype_permission"),
+		):
+			self.assertEqual(service.create_depot_case("POD-1", "Depot", "Returns", "Reviewed"), "RR-1")
+		values = request.update.call_args.args[0]
+		self.assertEqual(values["delivery_method"], "Return Collection")
+		self.assertEqual(values["return_warehouse"], "Returns")
+		request.insert.assert_called_once_with()
+		review.assert_called_once_with("POD-1", "RR-1", "Reviewed")
+
 	def test_completed_trip_cannot_collect(self):
 		self.trip.status = "Completed"
 		with self.assertRaisesRegex(ValueError, "completed"):
