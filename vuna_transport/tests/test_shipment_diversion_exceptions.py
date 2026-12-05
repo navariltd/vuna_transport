@@ -433,3 +433,42 @@ class TestDiversionProgress(TestCase):
 			(state["returned_qty"], state["diverted_qty"], state["return_difference_qty"]), (0, 5, 0)
 		)
 		self.assertEqual(state["status"], "Resolved")
+
+	def test_depot_progress_uses_verified_handover_warehouse(self):
+		from vuna_transport.services.execution import depot_return_service as depot
+		from vuna_transport.services.execution import shipment_diversion_reallocation as reallocation
+
+		original = Document(name="PARENT", vehicle_warehouse="OLD")
+		effective = Document(name="PARENT", vehicle_warehouse="NEW")
+		request = Document(
+			name="RR",
+			docstatus=1,
+			shipment_diversion="PARENT",
+			proof_of_delivery="POD",
+			return_warehouse="Returns",
+			items=[
+				Document(
+					name="RRI",
+					requested_return_qty=5,
+					conversion_factor=24,
+					source_pod_item="PI",
+					custody_warehouse="NEW",
+				)
+			],
+		)
+		with (
+			patch.object(depot, "frappe") as framework,
+			patch.object(depot, "inspection_progress", return_value={"posted": 0, "inspected": 0}),
+			patch.object(followup, "completed_followup_stock", return_value={"SDI": 120}),
+			patch.object(reallocation, "execution_view", return_value=effective) as view,
+		):
+			framework.db.sql.return_value = []
+			framework.get_doc.side_effect = (
+				lambda dt, name: original
+				if dt == "Shipment Diversion"
+				else Document(items=[Document(name="PI", source_row="SDI")])
+			)
+			state = depot.depot_return_state(request)
+		view.assert_called_once_with(original)
+		self.assertEqual((state["diverted_qty"], state["status"]), (5, "Resolved"))
+		self.assertEqual(original.vehicle_warehouse, "OLD")

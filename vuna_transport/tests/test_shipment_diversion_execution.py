@@ -13,6 +13,7 @@ class TestDiversionExecution(TestCase):
 	def setUp(self):
 		self.framework = self.enterContext(patch.object(service, "frappe"))
 		self.framework.flags = frappe._dict()
+		self.framework._dict = frappe._dict
 		self.framework.db.exists.return_value = False
 		self.framework.db.get_value.return_value = None
 		self.framework.throw.side_effect = lambda message, *a, **k: self.fail_rule(message)
@@ -93,6 +94,50 @@ class TestDiversionExecution(TestCase):
 		self.quality.assert_called_once()
 		self.target.docstatus = 1
 		self.framework.db.commit.assert_not_called()
+
+	def receipt_stock(self, available, *, serial=""):
+		from vuna_transport.services.execution import shipment_diversion_documents as documents
+		from vuna_transport.services.execution import vehicle_inventory_service as inventory
+
+		self.doc.vehicle = "REPLACEMENT"
+		entry = Document(
+			items=[
+				Document(
+					item_code="Milk",
+					transfer_qty=12,
+					batch_no="BATCH",
+					serial_no=serial,
+					serial_and_batch_bundle=None,
+				)
+			]
+		)
+		self.framework.db.get_value.return_value = 999
+		with (
+			patch.object(inventory, "dimensioned_warehouse", return_value=True),
+			patch.object(inventory, "vehicle_stock_balance", side_effect=available) as balance,
+			patch.object(service, "check_vehicle_stock", wraps=documents.check_vehicle_stock),
+		):
+			service._check_receipt_vehicle_stock(entry, self.doc)
+		return balance
+
+	def test_partial_receipt_checks_actual_quantity_on_current_vehicle(self):
+		balance = self.receipt_stock(lambda *args, **kwargs: 12)
+		self.assertTrue(balance.called)
+		self.assertTrue(all(call.args[2] == "REPLACEMENT" for call in balance.call_args_list))
+		self.assertEqual(self.doc.items[0].stock_qty, 48)
+		self.assertTrue(self.framework.db.get_value.call_args.kwargs["for_update"])
+
+	def test_pooled_stock_does_not_cover_vehicle_receipt_shortage(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.receipt_stock(lambda *args, **kwargs: 11)
+
+	def test_receipt_requires_batch_stock_on_this_vehicle(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.receipt_stock(lambda *args, **kwargs: 0 if kwargs.get("batch") else 100)
+
+	def test_receipt_requires_serial_stock_on_this_vehicle(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.receipt_stock(lambda *args, **kwargs: 0 if kwargs.get("serial") else 100, serial="SERIAL")
 
 	def test_assignment_retry_does_not_create_more_stops_or_tasks(self):
 		self.framework.db.get_value.return_value = "Existing Task"
