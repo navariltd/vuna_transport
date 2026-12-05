@@ -426,6 +426,16 @@ def validate_delegated_receipt(entry, proof_name):
 	validate_receipt(entry, doc, proof)
 	if entry.docstatus != 1:
 		return
+	_check_receipt_vehicle_stock(entry, doc)
+
+
+def _check_receipt_vehicle_stock(entry, doc):
+	from copy import copy
+
+	from vuna_transport.services.execution.transfer_proof_service import stock_identities
+	from vuna_transport.services.execution.vehicle_inventory_service import dimensioned_warehouse
+
+	shared = dimensioned_warehouse(doc.vehicle_warehouse)
 	totals = {}
 	for row in entry.items:
 		totals[row.item_code] = totals.get(row.item_code, 0) + flt(row.transfer_qty)
@@ -433,10 +443,26 @@ def validate_delegated_receipt(entry, proof_name):
 		available = frappe.db.get_value(
 			"Bin", {"item_code": item, "warehouse": doc.vehicle_warehouse}, "actual_qty", for_update=True
 		)
-		if flt(available) + 1e-6 < qty:
+		if not shared and flt(available) + 1e-6 < qty:
 			frappe.throw(
 				_("The diverted quantity is no longer available on the vehicle. Stock was not posted.")
 			)
+	if shared:
+		# Validate only the quantities actually arriving, not the diversion's full
+		# approval (a depot proof can receive a partial quantity).
+		stock = copy(doc)
+		stock.items = []
+		for row in entry.items:
+			for batch, identity in stock_identities(row).items():
+				stock.items.append(
+					frappe._dict(
+						item_code=row.item_code,
+						batch_no=batch or None,
+						stock_qty=identity["stock_qty"],
+						serial_no="\n".join(identity["serials"]),
+					)
+				)
+		check_vehicle_stock(stock)
 
 
 @frappe.whitelist()

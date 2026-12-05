@@ -278,9 +278,11 @@ def check_vehicle_stock(doc):
 
 	if dimensioned_warehouse(doc.vehicle_warehouse):
 		totals = {}
+		item_totals = {}
 		for row in doc.items:
 			key = (row.item_code, row.batch_no or "")
 			totals[key] = totals.get(key, 0) + flt(row.stock_qty)
+			item_totals[row.item_code] = item_totals.get(row.item_code, 0) + flt(row.stock_qty)
 			for serial in get_serial_nos(row.serial_no or ""):
 				if (
 					vehicle_stock_balance(row.item_code, doc.vehicle_warehouse, doc.vehicle, serial=serial)
@@ -293,6 +295,11 @@ def check_vehicle_stock(doc):
 				< quantity
 			):
 				frappe.throw(_("The approved batch quantity is no longer available on this vehicle."))
+		for item, quantity in item_totals.items():
+			if vehicle_stock_balance(item, doc.vehicle_warehouse, doc.vehicle) + 1e-6 < quantity:
+				frappe.throw(
+					_("The approved quantity of {0} is no longer available on this vehicle.").format(item)
+				)
 		return
 	from erpnext.stock.doctype.batch.batch import get_batch_qty
 	from erpnext.stock.utils import get_stock_balance
