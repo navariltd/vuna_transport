@@ -87,7 +87,9 @@ class TestVunaTransportBranding(IntegrationTestCase):
 
 	def test_b01_b02_defaults_and_independent_override_clear(self):
 		default_title, default_logo = get_default_branding()
-		self.assertEqual(get_app_branding(), {"app_name": APP_NAME, "title": default_title, "logo": default_logo})
+		self.assertEqual(
+			get_app_branding(), {"app_name": APP_NAME, "title": default_title, "logo": default_logo}
+		)
 
 		file_doc = _attach_public_file("transport-brand.png", _make_image_bytes("PNG", color=(11, 22, 33)))
 		doc = frappe.get_single(SETTINGS_DOCTYPE)
