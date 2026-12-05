@@ -7,6 +7,7 @@ from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 from frappe import _
 from frappe.utils import cint, flt, get_datetime, nowdate
 
+from vuna_transport.services.execution.shipment_diversion_reallocation import execution_view, source_context
 from vuna_transport.services.execution.shipment_diversion_review import redelivery_review_reasons
 from vuna_transport.services.execution.shipment_diversion_service import (
 	_diversion_context_checks,
@@ -30,7 +31,7 @@ DOCUMENT_FIELDS = {
 }
 
 
-def document_context(name):
+def document_context(name, *, reconciling=False):
 	# Match the POD -> request locking order used for quantity reservations.
 	preview = frappe.get_doc("Shipment Diversion", name)
 	require_document_permission(preview, "write")
@@ -39,11 +40,17 @@ def document_context(name):
 	if doc.docstatus != 1:
 		frappe.throw(_("Approve the Shipment Diversion before preparing documents."))
 	context = (
-		_get_shipment_diversion_context(doc.return_request, for_update=True, allow_resolved=True)
-		if doc.get("previous_diversion")
-		else _get_shipment_diversion_context(doc.return_request, for_update=True)
+		source_context(doc, reconciling=reconciling)
+		if doc.get("execution_reallocation") or reconciling
+		else (
+			_get_shipment_diversion_context(doc.return_request, for_update=True, allow_resolved=True)
+			if doc.get("previous_diversion")
+			else _get_shipment_diversion_context(doc.return_request, for_update=True)
+		)
 	)
-	_diversion_context_checks(context, bool(cint(doc.custody_confirmed)), submitting=True)
+	_diversion_context_checks(
+		context, bool(cint(doc.custody_confirmed)), submitting=True, allow_trip_reopen=True
+	)
 	for field in (
 		"company",
 		"delivery_note",
@@ -78,7 +85,18 @@ def document_context(name):
 			or not set(get_serial_nos(row.serial_no or "")).issubset(set(group["serials"]))
 		):
 			frappe.throw(_("The approved batch and serials must come from the original delivered stock."))
-	return doc
+	view = execution_view(doc)
+	if (
+		not reconciling
+		and context.get("current_vehicle")
+		and (context["current_vehicle"] != view.vehicle or context.get("current_driver") != view.driver)
+	):
+		frappe.throw(
+			_(
+				"The trip was reallocated. Reconcile Reallocation on the Shipment Diversion before preparing onward documents."
+			)
+		)
+	return view
 
 
 def existing_document(doc, kind):
@@ -233,7 +251,10 @@ def posted_return(doc):
 		or receipt.return_against != doc.delivery_note
 		or receipt.company != doc.company
 		or receipt.customer != doc.original_customer
-		or any(row.warehouse != doc.vehicle_warehouse for row in receipt.items)
+		or any(
+			row.warehouse != (doc.get("_approved_vehicle_warehouse") or doc.vehicle_warehouse)
+			for row in receipt.items
+		)
 	):
 		frappe.throw(
 			_(
@@ -250,6 +271,29 @@ def posted_return(doc):
 
 
 def check_vehicle_stock(doc):
+	from vuna_transport.services.execution.vehicle_inventory_service import (
+		dimensioned_warehouse,
+		vehicle_stock_balance,
+	)
+
+	if dimensioned_warehouse(doc.vehicle_warehouse):
+		totals = {}
+		for row in doc.items:
+			key = (row.item_code, row.batch_no or "")
+			totals[key] = totals.get(key, 0) + flt(row.stock_qty)
+			for serial in get_serial_nos(row.serial_no or ""):
+				if (
+					vehicle_stock_balance(row.item_code, doc.vehicle_warehouse, doc.vehicle, serial=serial)
+					< 1 - 1e-6
+				):
+					frappe.throw(_("Serial {0} is not available on the approved vehicle.").format(serial))
+		for (item, batch), quantity in totals.items():
+			if (
+				vehicle_stock_balance(item, doc.vehicle_warehouse, doc.vehicle, batch=batch or None) + 1e-6
+				< quantity
+			):
+				frappe.throw(_("The approved batch quantity is no longer available on this vehicle."))
+		return
 	from erpnext.stock.doctype.batch.batch import get_batch_qty
 	from erpnext.stock.utils import get_stock_balance
 
@@ -346,7 +390,11 @@ def create_diversion_document(shipment_diversion: str, document_type: str) -> di
 	require_document_permission(preview, "write")
 	if preview.docstatus == 1 and (target := existing_document(preview, document_type)):
 		return {"doctype": target.doctype, "name": target.name}
-	doc = document_context(shipment_diversion)
+	doc = (
+		document_context(shipment_diversion, reconciling=True)
+		if document_type == "Sales Return"
+		else document_context(shipment_diversion)
+	)
 	if document_type in ("Sales Order", "Delivery Note") and doc.destination_type != "Customer":
 		frappe.throw(_("Sales documents require a customer destination."))
 	if document_type == "Stock Entry" and doc.destination_type != "Depot":
@@ -647,8 +695,12 @@ def validate_diversion_document(target, method=None):
 
 			validate_delegated_receipt(target, proof.name)
 			return
-	doc = document_context(target.vuna_shipment_diversion)
 	kind = "Sales Return" if target.doctype == "Delivery Note" and target.is_return else target.doctype
+	doc = (
+		document_context(target.vuna_shipment_diversion, reconciling=True)
+		if kind == "Sales Return"
+		else document_context(target.vuna_shipment_diversion)
+	)
 	existing = existing_document(doc, kind)
 	if existing and existing.name != target.name:
 		frappe.throw(_("An active {0} already exists for this diversion.").format(kind))
@@ -665,7 +717,7 @@ def validate_diversion_document(target, method=None):
 				_("The Sales Return must reference the original customer, Delivery Note and Return Request.")
 			)
 		if any(
-			row.warehouse != doc.vehicle_warehouse
+			row.warehouse != (doc.get("_approved_vehicle_warehouse") or doc.vehicle_warehouse)
 			or row.dn_detail
 			!= next(item.delivery_note_item for item in doc.items if item.name == row.vuna_diversion_item)
 			for row in target.items
@@ -737,6 +789,8 @@ def guard_diversion_cancellation(doc, method=None):
 	from vuna_transport.services.execution.shipment_diversion_exceptions import require_no_followups
 	from vuna_transport.services.execution.shipment_diversion_execution import guard_execution_removal
 
+	if doc.get("execution_reallocation") and not doc.get("previous_diversion"):
+		frappe.throw(_("Undo the active vehicle handover before cancelling this diversion."))
 	require_no_followups(doc)
 	guard_execution_removal(doc)
 	for kind in DOCUMENT_FIELDS:

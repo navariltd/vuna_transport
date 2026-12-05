@@ -144,6 +144,17 @@ after_install = "vuna_transport.install.after_install"
 # Hook on document methods and events
 
 doc_events = {
+	"Stock Ledger Entry": {
+		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.validate_vehicle_ledger",
+	},
+	"Purchase Invoice": {
+		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
+		"before_submit": "vuna_transport.services.execution.vehicle_inventory_service.validate_stock_document",
+	},
+	"POS Invoice": {
+		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
+		"before_submit": "vuna_transport.services.execution.vehicle_inventory_service.validate_stock_document",
+	},
 	"Territory": {
 		"validate": "vuna_transport.services.routing.location_service.validate_reference_coordinates",
 	},
@@ -190,6 +201,7 @@ doc_events = {
 		"after_delete": "vuna_transport.services.execution.multi_source_return_service.sync_document",
 	},
 	"Delivery Note": {
+		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
 		"after_delete": "vuna_transport.services.execution.multi_source_return_service.sync_document",
 		"validate": [
 			"vuna_transport.services.execution.multi_source_return_service.validate_linked_document",
@@ -202,7 +214,10 @@ doc_events = {
 			"vuna_transport.services.execution.return_service.sync_sales_return_request_link",
 			"vuna_transport.services.fleet.vehicle_allocation_service.sync_allocation_execution_status_for_delivery_note",
 		],
-		"before_submit": "vuna_transport.services.execution.return_service.validate_linked_sales_return_submission",
+		"before_submit": [
+			"vuna_transport.services.execution.return_service.validate_linked_sales_return_submission",
+			"vuna_transport.services.execution.vehicle_inventory_service.validate_stock_document",
+		],
 		"before_cancel": [
 			"vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",
 			"vuna_transport.services.execution.shipment_diversion_documents.prepare_document_removal",
@@ -251,8 +266,12 @@ doc_events = {
 		],
 	},
 	"Sales Invoice": {
+		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
 		"after_delete": "vuna_transport.services.execution.multi_source_return_service.sync_document",
-		"before_submit": "vuna_transport.services.execution.return_service.validate_linked_sales_invoice_credit_note_submission",
+		"before_submit": [
+			"vuna_transport.services.execution.return_service.validate_linked_sales_invoice_credit_note_submission",
+			"vuna_transport.services.execution.vehicle_inventory_service.validate_stock_document",
+		],
 		"on_submit": [
 			"vuna_transport.services.execution.multi_source_return_service.sync_document",
 			"vuna_transport.services.execution.return_service.sync_return_request_from_commercial_document",
@@ -285,6 +304,7 @@ doc_events = {
 		"on_trash": "vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",
 	},
 	"Stock Entry": {
+		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
 		"after_delete": "vuna_transport.services.execution.multi_source_return_service.sync_document",
 		"validate": [
 			"vuna_transport.services.execution.multi_source_return_service.validate_linked_document",
@@ -298,7 +318,10 @@ doc_events = {
 			"vuna_transport.services.execution.transfer_execution_service.validate_dispatch_stock_entry",
 			"vuna_transport.services.execution.transfer_proof_service.validate_receipt_stock_entry",
 		],
-		"before_submit": "vuna_transport.services.execution.return_v2_service.validate_return_stock_entry",
+		"before_submit": [
+			"vuna_transport.services.execution.return_v2_service.validate_return_stock_entry",
+			"vuna_transport.services.execution.vehicle_inventory_service.validate_stock_document",
+		],
 		"before_cancel": [
 			"vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",
 			"vuna_transport.services.execution.shipment_diversion_documents.prepare_document_removal",
@@ -413,6 +436,8 @@ doc_events = {
 		"before_cancel": "vuna_transport.services.planning.demand_lifecycle_service.guard_source_cancellation",
 	},
 	"Purchase Receipt": {
+		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
+		"before_submit": "vuna_transport.services.execution.vehicle_inventory_service.validate_stock_document",
 		"after_delete": "vuna_transport.services.execution.direct_supplier_pickup_service.sync_supplier_receipt",
 		"on_update": "vuna_transport.services.execution.direct_supplier_pickup_service.sync_supplier_receipt",
 		"on_submit": "vuna_transport.services.execution.direct_supplier_pickup_service.sync_supplier_receipt",
@@ -422,7 +447,10 @@ doc_events = {
 		"before_cancel": "vuna_transport.services.execution.supplier_vehicle_receipt_service.guard_vehicle_receipt_cancellation",
 	},
 	"Vehicle": {
-		"validate": "vuna_transport.services.fleet.fleet_service.validate_vehicle",
+		"validate": [
+			"vuna_transport.services.fleet.fleet_service.validate_vehicle",
+			"vuna_transport.services.execution.vehicle_inventory_service.validate_vehicle_warehouse",
+		],
 		"on_update": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
 	},
 	"Vehicle Allocation": {
@@ -507,6 +535,7 @@ fixtures = [
 ]
 
 after_migrate = [
+	"vuna_transport.install.ensure_vehicle_inventory",
 	"vuna_transport.install.ensure_sales_invoice_return_reference",
 	"vuna_transport.install.ensure_item_transport_requirement",
 	"vuna_transport.install.ensure_delivery_methods",
@@ -560,6 +589,7 @@ before_tests = "vuna_transport.setup.utils.before_tests"
 # 	"Task": "vuna_transport.custom.task.CustomTaskMixin"
 # }
 extend_doctype_class = {
+	"Inventory Dimension": ["vuna_transport.overrides.inventory_dimension.TransportVehicleDimensionMixin"],
 	"Quality Inspection": ["vuna_transport.overrides.quality_inspection.ReturnQualityInspectionMixin"],
 }
 

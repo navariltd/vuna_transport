@@ -1,6 +1,23 @@
 {
  "custom_fields": [
   {
+   "dt": "Vehicle",
+   "name": "Vehicle-vuna_transit_warehouse",
+	"search_index": 1,
+   "fieldname": "vuna_transit_warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "label": "Transit Warehouse",
+   "insert_after": "vuna_transport_cost_structure",
+   "description": "Overrides the default Transit Warehouse in Transport Settings; stock remains separated by vehicle.",
+   "depends_on": "eval:doc.vuna_transport_enabled",
+   "module": "Vuna Transport",
+   "creation": "2026-12-05 14:58:56.476282",
+   "modified": "2026-12-05 15:44:53.455143",
+   "owner": "Administrator",
+   "modified_by": "Administrator"
+  },
+  {
    "_assign": null,
    "_comments": null,
    "_liked_by": null,

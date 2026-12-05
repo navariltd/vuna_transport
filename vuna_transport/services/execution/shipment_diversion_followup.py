@@ -5,6 +5,7 @@ from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 from frappe import _
 from frappe.utils import flt
 
+from vuna_transport.services.execution.shipment_diversion_reallocation import execution_view, source_context
 from vuna_transport.services.shared.security_service import (
 	require_doctype_permission,
 	require_document_permission,
@@ -23,7 +24,7 @@ def root_diversion(doc):
 			parent.docstatus != 1
 			or parent.destination_type != "Depot"
 			or any(
-				parent.get(field) != doc.get(field)
+				parent.get(field) != (doc.get("_approved_" + field) or doc.get(field))
 				for field in (
 					"return_request",
 					"company",
@@ -46,6 +47,9 @@ def root_diversion(doc):
 def followup_candidates(doc, context):
 	parent = frappe.get_doc("Shipment Diversion", doc.previous_diversion, for_update=True)
 	root_diversion(doc)
+	if doc.get("execution_reallocation") != parent.get("execution_reallocation"):
+		frappe.throw(_("The follow-up must retain its preceding diversion's confirmed vehicle handover."))
+	parent = execution_view(parent)
 	proof = frappe.get_doc("Proof of Delivery", doc.previous_proof_of_delivery, for_update=True)
 	if (
 		proof.docstatus != 1
@@ -415,7 +419,12 @@ def make_followup_diversion(source_name: str) -> dict:
 	):
 		doc.set(field, parent.get(field))
 	doc.previous_diversion, doc.previous_proof_of_delivery = parent.name, proof_name
-	context = _get_shipment_diversion_context(parent.return_request, for_update=True, allow_resolved=True)
+	doc.execution_reallocation = parent.get("execution_reallocation")
+	context = (
+		source_context(doc)
+		if doc.get("execution_reallocation")
+		else _get_shipment_diversion_context(parent.return_request, for_update=True, allow_resolved=True)
+	)
 	candidates, reservations = followup_candidates(doc, context)
 	for item in candidates.values():
 		available, reserved_serials = available_diversion_stock(item, reservations)

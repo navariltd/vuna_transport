@@ -40,7 +40,16 @@ function fixture(depot = false) {
       },
       call: async (options) => {
         state.calls.push(options);
-        if (options.method.endsWith("resume_original_trip")) {
+        if (
+          (state.trip.status === "Completed" ||
+            state.trip.vuna_actual_completion) &&
+          !options.args.confirm_reopen
+        ) {
+          return {
+            message: { requires_confirmation: true, trip: state.trip.name },
+          };
+        }
+        if (options.args.confirm_reopen) {
           state.trip.status = "In Transit";
           state.trip.vuna_actual_completion = null;
         }
@@ -105,7 +114,7 @@ test("both form refresh handlers load the shared action and diversion notes hide
     );
     await handlers[depot ? "Stock Entry" : "Delivery Note"].refresh(state.frm);
     await new Promise(setImmediate);
-    assert.equal(state.buttons.has("Assign to Delivery Trip"), true);
+    assert.equal(state.buttons.has("Add to Trip"), true);
     if (!depot)
       assert.ok(
         removed.some(
@@ -119,9 +128,9 @@ test("onward notes and draft depot entries assign through the existing diversion
   for (const depot of [false, true]) {
     const state = fixture(depot);
     await state.refresh();
-    await state.buttons.get("Assign to Delivery Trip")();
+    await state.buttons.get("Add to Trip")();
     assert.equal(state.calls.length, 1);
-    assert.ok(state.calls[0].method.endsWith(".add_diversion_to_trip"));
+    assert.ok(state.calls[0].method.endsWith(".assign_diversion_to_trip"));
     assert.equal(state.calls[0].args.shipment_diversion, "SD");
     assert.equal(state.calls[0].type, "POST");
     assert.deepEqual(state.routes[0], [
@@ -154,45 +163,42 @@ test("returns, unsaved or unrelated vouchers and incorrect posting states do not
   assert.equal(state.buttons.size, 0);
 });
 
-test("a completed original trip needs explicit confirmation before it is resumed", async () => {
+test("one Add to Trip action requests confirmation then reopens and assigns together", async () => {
   const state = fixture();
   state.trip.status = "Completed";
   await state.refresh();
-  state.buttons.get("Resume Original Trip")();
-  assert.equal(state.calls.length, 0);
-  assert.equal(state.buttons.has("Assign to Delivery Trip"), false);
-  await state.confirmations[0]();
-  assert.ok(state.calls[0].method.endsWith(".resume_original_trip"));
+  assert.equal(state.buttons.size, 1);
   assert.equal(state.buttons.has("Resume Original Trip"), false);
-  assert.equal(state.buttons.has("Assign to Delivery Trip"), true);
+  await state.buttons.get("Add to Trip")();
+  assert.equal(state.calls.length, 1);
+  assert.equal(state.confirmations.length, 1);
   assert.equal(state.routes.length, 0);
+  await state.confirmations[0]();
+  assert.ok(state.calls[1].method.endsWith(".assign_diversion_to_trip"));
+  assert.equal(state.calls[1].args.confirm_reopen, true);
+  assert.equal(state.routes[0][2], "ORIGINAL-TRIP");
 });
 
-test("already assigned documents offer navigation without another assignment", async () => {
+test("already assigned documents do not offer assignment or reference-only Actions", async () => {
   const state = fixture();
   state.diversion.execution_task = "TASK";
   await state.refresh();
-  assert.equal(state.buttons.has("Assign to Delivery Trip"), false);
-  state.buttons.get("View Delivery Trip")();
+  assert.equal(state.buttons.size, 0);
   assert.equal(state.calls.length, 0);
-  assert.equal(state.routes[0][2], "ORIGINAL-TRIP");
 });
 
 test("dirty edits and server-side review failures never report or navigate as assigned", async () => {
   const state = fixture();
   await state.refresh();
   state.dirty = true;
-  await state.buttons.get("Assign to Delivery Trip")();
+  await state.buttons.get("Add to Trip")();
   assert.equal(state.calls.length, 0);
   assert.match(state.messages[0], /Save your changes/);
   state.dirty = false;
   state.context.frappe.call = async () => {
     throw new Error("Redelivery review required");
   };
-  await assert.rejects(
-    state.buttons.get("Assign to Delivery Trip")(),
-    /review required/
-  );
+  await assert.rejects(state.buttons.get("Add to Trip")(), /review required/);
   assert.equal(state.routes.length, 0);
   assert.equal(state.frm._diversion_trip_action_busy, false);
 });

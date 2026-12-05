@@ -8,6 +8,9 @@ from frappe.model.document import Document
 
 class TransportSettings(Document):
 	def validate(self):
+		from vuna_transport.services.execution.vehicle_inventory_service import validate_default_warehouse
+
+		validate_default_warehouse(self)
 		from vuna_transport.services.mobile.mobile_map_service import (
 			MOBILE_MAP_PROVIDERS,
 			get_mobile_map_configuration,
