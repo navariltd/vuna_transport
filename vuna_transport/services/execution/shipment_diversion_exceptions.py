@@ -301,9 +301,10 @@ def create_rejection_request(doc, proof):
 
 def validate_rejection_request(request):
 	from vuna_transport.services.execution.depot_return_service import depot_return_state
+	from vuna_transport.services.execution.shipment_diversion_reallocation import execution_view
 	from vuna_transport.services.shared.security_service import require_document_permission
 
-	doc = frappe.get_doc("Shipment Diversion", request.shipment_diversion)
+	doc = execution_view(frappe.get_doc("Shipment Diversion", request.shipment_diversion))
 	proof = frappe.get_doc("Proof of Delivery", request.proof_of_delivery)
 	if not request.flags.ignore_permissions:
 		require_document_permission(doc, "read")

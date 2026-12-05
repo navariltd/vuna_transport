@@ -28,6 +28,94 @@ function add_shipment_diversion_action(frm) {
 	);
 }
 
+function add_return_receipt_action(frm) {
+	if (
+		frm.doc.docstatus !== 1 ||
+		frm.doc.return_context === "Depot" ||
+		frm.doc.shipment_diversion ||
+		frm.doc.__onload?.has_receipt_diversion ||
+		["Closed", "Cancelled"].includes(frm.doc.status) ||
+		!frm.perm?.[0]?.write ||
+		!frm.doc.items?.length
+	)
+		return;
+	frm.add_custom_button(
+		__("Record Receipt Outcomes"),
+		() => frm.trigger("record_receipt_outcome"),
+		__("Create")
+	);
+}
+
+function style_return_create_menu(frm) {
+	apply_return_action_context(frm);
+	const create = frm.page.get_inner_group_button?.(__("Create"));
+	if (!create?.length) return;
+	frm.page.set_inner_btn_group_as_primary(__("Create"));
+	const actions = frm.page.get_inner_group_button(__("Actions"));
+	if (actions.length) create.insertAfter(actions);
+}
+
+function apply_return_action_context(frm) {
+	const context = frm.doc.__onload?.return_actions;
+	if (!context) return;
+	const allowed = (key) => !!context.actions[key]?.allowed;
+	const remove = (labels, group) =>
+		labels.forEach((label) => frm.remove_custom_button(__(label), __(group)));
+	if (!allowed("record")) remove(["Record Receipt Outcomes"], "Create");
+	if (!allowed("pickup")) remove(["Assign Pickup to Delivery Trip"], "Actions");
+	if (!allowed("divert")) remove(["Divert Shipment"], "Create");
+	if (!allowed("plan")) remove(["Transport Demand", "Plan Depot Pickup"], "Create");
+	remove(
+		[
+			"Sales Return",
+			"Credit Note",
+			"Return Stock Entry",
+			"Stock Entry",
+			"End Transit Stock Entry",
+		],
+		"Create"
+	);
+	remove(["Return Inspection"], "Create");
+	remove(["Inspect Return"], "Next Action");
+	const depot = frm.doc.return_context === "Depot";
+	if (allowed("receive")) {
+		frm.add_custom_button(
+			__(depot ? "Return Stock Entry" : "Sales Return"),
+			() => {
+				if (frm.is_dirty()) return frappe.msgprint(__("Save your changes first."));
+				if (context.document_workflow || (depot && !frm.doc.proof_of_delivery))
+					return frm.trigger("create_return_documents");
+				if (!depot) return prepare_return_stock_document(frm);
+				return frappe.call({
+					method: "vuna_transport.services.execution.depot_return_receiving_service.create_vehicle_receipt",
+					args: { return_request: frm.doc.name },
+					freeze: true,
+					callback: ({ message }) =>
+						message && frappe.set_route("Form", "Stock Entry", message),
+				});
+			},
+			__("Create")
+		);
+	}
+	if (allowed("inspect"))
+		frm.add_custom_button(
+			__("Return Inspection"),
+			() => frm.trigger("create_return_inspections"),
+			__("Create")
+		);
+	frm.toggle_display("create_return_documents", allowed("receive") && context.document_workflow);
+	frm.toggle_display(
+		"create_return_inspections",
+		allowed("inspect") && context.document_workflow
+	);
+	frm.toggle_display("review_receipt_outcome", allowed("review"));
+	if (context.notices.length)
+		frm.set_intro(
+			context.notices.map((text) => frappe.utils.escape_html(text)).join("<br>"),
+			"yellow"
+		);
+}
+
 function update_pickup_assignment_action(dialog) {
 	const selected = dialog.get_value("delivery_stop");
 	const ready =
@@ -102,6 +190,16 @@ async function load_pickup_assignment_stops(dialog, request_name) {
 }
 
 frappe.ui.form.on("Return Request", {
+	async record_receipt_outcome(frm) {
+		await frappe.require("/assets/vuna_transport/js/return_receipt_outcomes.js");
+		return vuna_transport.return_receipts.record(frm);
+	},
+
+	async review_receipt_outcome(frm) {
+		await frappe.require("/assets/vuna_transport/js/return_receipt_outcomes.js");
+		return vuna_transport.return_receipts.review(frm);
+	},
+
 	onload(frm) {
 		frm._return_request_customer = frm.doc.customer;
 	},
@@ -139,11 +237,12 @@ frappe.ui.form.on("Return Request", {
 				.map((source) => source.source_document);
 			if (row.document_type === "Stock Entry") {
 				return {
-					query: "vuna_transport.services.execution.manual_depot_return_service.get_depot_receipt_query",
+					query: "vuna_transport.services.execution.return_source_search_service.get_return_source_query",
 					filters: {
 						company: doc.company,
 						warehouse: doc.source_warehouse,
 						exclude_documents: excluded,
+						return_request: frm.is_new?.() ? null : doc.name,
 					},
 				};
 			}
@@ -156,7 +255,11 @@ frappe.ui.form.on("Return Request", {
 			};
 			if (row.document_type === "Sales Invoice") filters.update_stock = 1;
 			if (excluded.length) filters.name = ["not in", excluded];
-			return { filters };
+			filters.return_request = frm.is_new?.() ? null : doc.name;
+			return {
+				query: "vuna_transport.services.execution.return_source_search_service.get_return_source_query",
+				filters,
+			};
 		});
 		frm.set_query("uom", "items", (doc, cdt, cdn) => {
 			const [source_doctype, source_row] = return_uom_source(frappe.get_doc(cdt, cdn));
@@ -174,15 +277,23 @@ frappe.ui.form.on("Return Request", {
 			},
 		}));
 		frm.set_query("source_stock_entry", () => ({
-			query: "vuna_transport.services.execution.manual_depot_return_service.get_depot_receipt_query",
-			filters: { company: frm.doc.company, warehouse: frm.doc.source_warehouse },
+			query: "vuna_transport.services.execution.return_source_search_service.get_return_source_query",
+			filters: {
+				company: frm.doc.company,
+				warehouse: frm.doc.source_warehouse,
+				return_request: frm.is_new?.() ? null : frm.doc.name,
+			},
 		}));
 		frm.set_query("delivery_note", () => {
 			if (!can_select_customer_documents(frm)) return { filters: { name: ["=", ""] } };
 			const filters = { docstatus: 1, is_return: 0 };
 			filters.customer = frm.doc.customer;
 			if (frm.doc.company) filters.company = frm.doc.company;
-			return { filters };
+			filters.return_request = frm.is_new?.() ? null : frm.doc.name;
+			return {
+				query: "vuna_transport.services.execution.return_source_search_service.get_return_source_query",
+				filters,
+			};
 		});
 		frm.set_query("return_warehouse", () => ({
 			filters: { company: frm.doc.company, is_group: 0, disabled: 0 },
@@ -216,6 +327,15 @@ frappe.ui.form.on("Return Request", {
 				if (!can_select_customer_documents(frm)) {
 					return { filters: { name: ["=", ""] } };
 				}
+				if (fieldname === "sales_invoice") {
+					return {
+						query: "vuna_transport.services.execution.return_source_search_service.get_return_source_query",
+						filters: {
+							...get_customer_scoped_query_filters(frm, fieldname).filters,
+							return_request: frm.is_new?.() ? null : frm.doc.name,
+						},
+					};
+				}
 				return get_customer_scoped_query_filters(frm, fieldname);
 			});
 		});
@@ -226,11 +346,20 @@ frappe.ui.form.on("Return Request", {
 		update_return_source_notice(frm);
 		const manualDraft =
 			frm.doc.docstatus === 0 && !frm.doc.proof_of_delivery && !frm.doc.shipment_diversion;
-		frm.toggle_display("get_items", manualDraft);
+		const sources = frm.doc.source_documents || [];
+		frm.toggle_display(
+			"get_items",
+			manualDraft &&
+				sources.length > 0 &&
+				sources.every((row) => row.document_type && row.source_document) &&
+				!!(frm.doc.return_context === "Depot"
+					? frm.doc.source_warehouse
+					: frm.doc.customer)
+		);
 		for (const row of frm.doc.items || []) row._return_uom = row.uom;
 		for (const field of ["customer", "sales_order", "credit_note", "return_stock_document"])
 			frm.toggle_display(field, frm.doc.return_context !== "Depot");
-		if ((frm.doc.source_documents || []).length > 1) {
+		if ((frm.doc.source_documents || []).length > 1 || frm.doc.receipt_outcomes?.length) {
 			for (const field of [
 				"return_stock_document",
 				"credit_note",
@@ -241,6 +370,7 @@ frappe.ui.form.on("Return Request", {
 				frm.toggle_display(field, false);
 		}
 		if ((frm.doc.source_documents || []).length <= 1) add_shipment_diversion_action(frm);
+		add_return_receipt_action(frm);
 		if (
 			frm.doc.docstatus === 1 &&
 			frm.perm?.[0]?.write &&
@@ -254,7 +384,7 @@ frappe.ui.form.on("Return Request", {
 					if (frm.doc.transport_arranged_by !== "Company")
 						return frappe.msgprint(
 							__(
-								"Select and save a Delivery Method arranged by Company before assigning a pickup. Delivery Method remains optional for returns received directly in Desk."
+								"Select and save a company-arranged Delivery Method to assign this pickup."
 							)
 						);
 					const dialog = new frappe.ui.Dialog({
@@ -303,6 +433,7 @@ frappe.ui.form.on("Return Request", {
 		}
 		if ((frm.doc.source_documents || []).length > 1) {
 			add_multi_source_return_actions(frm);
+			style_return_create_menu(frm);
 			return;
 		}
 		if (frm.doc.return_context === "Depot") {
@@ -372,6 +503,7 @@ frappe.ui.form.on("Return Request", {
 					);
 				frm.page.set_inner_btn_group_as_primary(__("Create"));
 			}
+			style_return_create_menu(frm);
 			return;
 		}
 		// The POD is historical delivery evidence, not a dependent transaction
@@ -382,6 +514,7 @@ frappe.ui.form.on("Return Request", {
 		if (frm.is_new()) return;
 		if (frm.doc.process_version === "Custody and Inspection") {
 			add_v2_return_actions(frm);
+			style_return_create_menu(frm);
 			return;
 		}
 
@@ -416,6 +549,7 @@ frappe.ui.form.on("Return Request", {
 				__("Actions")
 			);
 		}
+		style_return_create_menu(frm);
 	},
 
 	async get_items(frm) {

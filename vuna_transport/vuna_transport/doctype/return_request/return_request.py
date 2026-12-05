@@ -13,6 +13,13 @@ from vuna_transport.services.execution.return_service import (
 
 
 class ReturnRequest(Document):
+	def onload(self):
+		from vuna_transport.services.execution.return_action_service import get_return_action_context
+		from vuna_transport.services.execution.return_receipt_outcome_service import has_receipt_diversion
+
+		self.set_onload("has_receipt_diversion", has_receipt_diversion(self))
+		self.set_onload("return_actions", get_return_action_context(self))
+
 	def before_validate(self):
 		if self.docstatus == 0 and self.is_new() and not self.return_warehouse:
 			from vuna_transport.services.execution.return_defaults_service import default_return_warehouse
@@ -28,6 +35,9 @@ class ReturnRequest(Document):
 			)
 
 	def validate(self):
+		from vuna_transport.services.execution.return_receipt_outcome_service import guard_history
+
+		guard_history(self)
 		from vuna_transport.services.execution.return_reference_service import (
 			apply_legacy_reference_metadata,
 			guard_phase_one_sources,
@@ -65,10 +75,13 @@ class ReturnRequest(Document):
 		return populate_source_items(self)
 
 	def before_update_after_submit(self):
+		from vuna_transport.services.execution.return_receipt_outcome_service import guard_history
+
+		guard_history(self)
 		from vuna_transport.services.demand.delivery_method_service import validate_source_delivery_method
 		from vuna_transport.services.execution.multi_source_return_service import (
-			is_multi_source,
 			refresh_document_index,
+			uses_document_workflow,
 			validate_approved_sources,
 		)
 		from vuna_transport.services.execution.return_reference_service import (
@@ -76,7 +89,7 @@ class ReturnRequest(Document):
 			guard_phase_one_sources,
 		)
 
-		if is_multi_source(self) or is_multi_source(self.get_doc_before_save()):
+		if uses_document_workflow(self) or uses_document_workflow(self.get_doc_before_save()):
 			from vuna_transport.services.execution.return_followup_service import restore_source_decisions
 
 			validate_approved_sources(self)
@@ -101,9 +114,11 @@ class ReturnRequest(Document):
 
 	def on_submit(self):
 		recalculate_return_request(self.name)
-		from vuna_transport.services.execution.multi_source_return_service import is_multi_source
+		from vuna_transport.services.execution.multi_source_return_service import (
+			uses_document_workflow,
+		)
 
-		if is_multi_source(self) and self.return_context != "Depot":
+		if uses_document_workflow(self) and self.return_context != "Depot":
 			return
 		if self.return_context == "Depot":
 			if self.get("shipment_diversion") and frappe.db.exists(
@@ -119,12 +134,14 @@ class ReturnRequest(Document):
 			automatically_create_from_source(self)
 
 	def before_cancel(self):
+		if any(row.status != "Cancelled" for row in self.get("receipt_outcomes") or []):
+			frappe.throw(_("Cancel the receipt outcomes before cancelling this Return Request."))
 		from vuna_transport.services.execution.multi_source_return_service import (
 			guard_request_cancellation,
-			is_multi_source,
+			uses_document_workflow,
 		)
 
-		if is_multi_source(self):
+		if uses_document_workflow(self):
 			guard_request_cancellation(self)
 		from vuna_transport.services.execution.direct_return_pickup_service import guard_return_cancellation
 

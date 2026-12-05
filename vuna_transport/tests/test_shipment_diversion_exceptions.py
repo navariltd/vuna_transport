@@ -351,7 +351,7 @@ class TestDiversionProgress(TestCase):
 			patch.object(
 				followup,
 				"settled_stock",
-				side_effect=lambda doc: {"ITEM-" + doc.name: 72 if doc.name == "SR1" else 168},
+				side_effect=lambda doc, **kwargs: {"ITEM-" + doc.name: 72 if doc.name == "SR1" else 168},
 			)
 		)
 
@@ -363,11 +363,29 @@ class TestDiversionProgress(TestCase):
 		self.assertEqual(state["status"], "Awaiting Commercial Resolution")
 		self.framework.db.set_value.assert_not_called()
 
-	def test_transport_completion_does_not_skip_quality_or_create_customer_credit(self):
+	def test_fully_diverted_goods_do_not_need_an_extra_inspection_or_create_customer_credit(self):
 		self.framework.db.exists.return_value = False
 		state = followup.customer_return_state(self.request)
-		self.assertEqual(state["status"], "Awaiting Inspection")
+		self.assertEqual(state["status"], "Awaiting Commercial Resolution")
 		self.assertFalse(state["commercial_complete"])
+
+	def test_goods_not_fully_diverted_still_require_return_inspection(self):
+		self.framework.db.exists.return_value = False
+		with patch.object(followup, "settled_stock", return_value={}):
+			state = followup.customer_return_state(self.request)
+		self.assertEqual(state["status"], "Awaiting Inspection")
+
+	def test_settled_depot_receipts_do_not_bypass_return_inspection(self):
+		self.framework.db.exists.return_value = False
+		with patch.object(
+			followup,
+			"settled_stock",
+			side_effect=lambda doc, customer_only=False: {}
+			if customer_only
+			else {"ITEM-" + doc.name: 72 if doc.name == "SR1" else 168},
+		):
+			state = followup.customer_return_state(self.request)
+		self.assertEqual(state["status"], "Awaiting Inspection")
 
 	def test_unsubmitted_partial_receipt_is_not_reported_as_received(self):
 		self.receipts["SR2"].docstatus = 0
@@ -415,3 +433,42 @@ class TestDiversionProgress(TestCase):
 			(state["returned_qty"], state["diverted_qty"], state["return_difference_qty"]), (0, 5, 0)
 		)
 		self.assertEqual(state["status"], "Resolved")
+
+	def test_depot_progress_uses_verified_handover_warehouse(self):
+		from vuna_transport.services.execution import depot_return_service as depot
+		from vuna_transport.services.execution import shipment_diversion_reallocation as reallocation
+
+		original = Document(name="PARENT", vehicle_warehouse="OLD")
+		effective = Document(name="PARENT", vehicle_warehouse="NEW")
+		request = Document(
+			name="RR",
+			docstatus=1,
+			shipment_diversion="PARENT",
+			proof_of_delivery="POD",
+			return_warehouse="Returns",
+			items=[
+				Document(
+					name="RRI",
+					requested_return_qty=5,
+					conversion_factor=24,
+					source_pod_item="PI",
+					custody_warehouse="NEW",
+				)
+			],
+		)
+		with (
+			patch.object(depot, "frappe") as framework,
+			patch.object(depot, "inspection_progress", return_value={"posted": 0, "inspected": 0}),
+			patch.object(followup, "completed_followup_stock", return_value={"SDI": 120}),
+			patch.object(reallocation, "execution_view", return_value=effective) as view,
+		):
+			framework.db.sql.return_value = []
+			framework.get_doc.side_effect = (
+				lambda dt, name: original
+				if dt == "Shipment Diversion"
+				else Document(items=[Document(name="PI", source_row="SDI")])
+			)
+			state = depot.depot_return_state(request)
+		view.assert_called_once_with(original)
+		self.assertEqual((state["diverted_qty"], state["status"]), (5, "Resolved"))
+		self.assertEqual(original.vehicle_warehouse, "OLD")

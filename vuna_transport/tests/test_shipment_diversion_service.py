@@ -539,11 +539,24 @@ class TestShipmentDiversionPlans(TestCase):
 			with self.subTest(custody=custody), self.assertRaisesRegex(ValueError, "elsewhere"):
 				self.validate()
 
-	def test_completed_trip_allows_draft_planning_but_not_approval(self):
+	def test_inactive_trip_without_safe_reopening_context_cannot_be_approved(self):
 		self.context["blockers"] = [{"code": "trip_not_active", "message": "Trip is complete"}]
 		self.validate()
 		self.doc.docstatus, self.doc.custody_confirmed = 1, 1
 		with self.assertRaisesRegex(ValueError, "Trip is complete"):
+			self.validate()
+
+	def test_completed_trip_can_be_approved_for_explicit_reopening_during_assignment(self):
+		self.context["blockers"] = [{"code": "trip_not_active", "message": "Trip is complete"}]
+		self.context["trip_can_reopen"] = True
+		self.doc.docstatus, self.doc.custody_confirmed = 1, 1
+		self.validate()
+
+	def test_cancelled_trip_cannot_be_approved_as_reopenable(self):
+		self.context["blockers"] = [{"code": "trip_not_active", "message": "Trip is cancelled"}]
+		self.context["trip_can_reopen"] = False
+		self.doc.docstatus, self.doc.custody_confirmed = 1, 1
+		with self.assertRaisesRegex(ValueError, "Trip is cancelled"):
 			self.validate()
 
 	def test_other_source_conflicts_block_even_draft_reservation(self):

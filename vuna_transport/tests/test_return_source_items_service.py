@@ -275,4 +275,6 @@ class TestReturnSourceItems(unittest.TestCase):
 	def test_new_get_items_is_post_only(self):
 		from vuna_transport.vuna_transport.doctype.return_request.return_request import ReturnRequest
 
-		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[ReturnRequest.get_items], ["POST"])
+		self.assertEqual(
+			tuple(frappe.allowed_http_methods_for_whitelisted_func[ReturnRequest.get_items]), ("POST",)
+		)

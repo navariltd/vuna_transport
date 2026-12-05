@@ -12,6 +12,10 @@ frappe.ui.form.on("Delivery Note", {
 
 	refresh(frm) {
 		hide_standard_delivery_trip_action_for_allocated_load(frm);
+		if (frm.doc.vuna_shipment_diversion && !frm.doc.is_return)
+			frappe
+				.require("/assets/vuna_transport/js/shipment_diversion_trip_actions.js")
+				.then(() => vuna_transport.diversion.add_trip_actions(frm));
 		if (frm.doc.is_return) {
 			configure_return_quality_inspection(frm);
 			add_return_inspection_action(frm);
@@ -63,8 +67,17 @@ function add_return_inspection_action(frm) {
 }
 
 function hide_standard_delivery_trip_action_for_allocated_load(frm) {
-	if (frm.doc.docstatus !== 1 || !frm.doc.vuna_delivery_load) return;
+	if (frm.doc.docstatus !== 1) return;
 	const delivery_note = frm.doc.name;
+	if (frm.doc.vuna_shipment_diversion) {
+		// Diversions retain the approved original trip; don't offer a second trip.
+		setTimeout(() => {
+			if (frm.doc.name === delivery_note)
+				frm.remove_custom_button(__("Delivery Trip"), __("Create"));
+		}, 250);
+		return;
+	}
+	if (!frm.doc.vuna_delivery_load) return;
 
 	frappe.db
 		.get_value("Transport Load", frm.doc.vuna_delivery_load, "active_vehicle_allocation")

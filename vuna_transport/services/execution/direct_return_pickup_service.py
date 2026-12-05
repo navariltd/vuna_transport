@@ -278,9 +278,10 @@ def assign_return_pickup(return_request: str, delivery_trip: str, delivery_stop:
 		_receiving_warehouse(request)
 		from vuna_transport.services.execution.allocation_transfer_service import (
 			resolve_vehicle_transit_warehouse,
+			trip_execution_resources,
 		)
 
-		resolve_vehicle_transit_warehouse(trip, check_permissions=False)
+		resolve_vehicle_transit_warehouse(trip_execution_resources(trip), check_permissions=False)
 	task = frappe.new_doc("Transport Trip Task")
 	task.update(
 		{

@@ -19,6 +19,7 @@
   "section_break_yskt",
   "allow_capacity_override",
   "vehicle_allocation_timing",
+  "default_transit_warehouse",
   "column_break_gnzw",
   "allow_partial_requirement_allocation",
   "units_tab",
@@ -70,6 +71,13 @@
   "delivery_order_retirement_manifest"
  ],
  "fields": [
+  {
+   "fieldname": "default_transit_warehouse",
+   "fieldtype": "Link",
+   "label": "Default Transit Warehouse",
+   "options": "Warehouse",
+   "description": "Shared default for unassigned vehicles in this warehouse's company; existing vehicle-specific assignments take priority."
+  },
   {
    "fieldname": "returns_section",
    "fieldtype": "Section Break",
@@ -479,7 +487,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-02 14:46:36.545551",
+ "modified": "2026-12-05 15:44:53.455143",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Transport Settings",
