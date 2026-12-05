@@ -504,5 +504,6 @@ class TestMultiSourceReturns(unittest.TestCase):
 
 	def test_creation_endpoint_requires_post(self):
 		self.assertEqual(
-			frappe.allowed_http_methods_for_whitelisted_func[service.create_return_documents], ["POST"]
+			tuple(frappe.allowed_http_methods_for_whitelisted_func[service.create_return_documents]),
+			("POST",),
 		)

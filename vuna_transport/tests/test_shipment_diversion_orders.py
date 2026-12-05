@@ -1,9 +1,11 @@
 """Existing orders retain commercial terms, row identity and uncommitted stock limits."""
 
+import inspect
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
 import frappe
+from frappe.utils.typing_validations import transform_parameter_types
 
 from vuna_transport.services.execution import shipment_diversion_documents as documents
 from vuna_transport.services.execution import shipment_diversion_order_service as service
@@ -140,9 +142,25 @@ class TestExistingDiversionOrder(TestCase):
 
 	def test_invalid_client_mapping_does_not_write_a_reservation(self):
 		with patch.object(service, "_editable_diversion", return_value=self.diversion):
-			for mapping in ([], {"SDI": 123}, {"SDI": "FOREIGN"}):
+			# A JSON string passes the transport-level type check, but its decoded
+			# list must still be rejected by the business validation.
+			for mapping in ("[]", {"SDI": 123}, {"SDI": "FOREIGN"}):
 				with self.assertRaises(ValueError):
 					service.use_existing_sales_order("SD", "SO", mapping)
+		self.framework.db.set_value.assert_not_called()
+		self.diversion.db_set.assert_not_called()
+
+	def test_raw_list_mapping_is_rejected_by_the_api_type_boundary(self):
+		with self.assertRaises(frappe.FrappeTypeError):
+			transform_parameter_types(
+				inspect.unwrap(service.use_existing_sales_order),
+				(),
+				{
+					"shipment_diversion": "SD",
+					"sales_order": "SO",
+					"item_rows": [],
+				},
+			)
 		self.framework.db.set_value.assert_not_called()
 		self.diversion.db_set.assert_not_called()
 
