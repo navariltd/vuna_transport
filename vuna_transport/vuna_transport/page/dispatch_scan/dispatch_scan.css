@@ -1,3 +1,295 @@
-.page-container:has(.dispatch-scan) .layout-main-section {
-	background: var(--subtle-fg);
+.dispatch-station {
+	max-width: 880px;
+	margin: 24px auto;
+	padding: 0 16px;
+	color: var(--text-color);
+}
+
+.dispatch-station-panel {
+	padding: 24px;
+	background: var(--fg-color);
+	border: 1px solid var(--border-color);
+	border-radius: var(--border-radius-lg, 12px);
+}
+
+.dispatch-station .station-heading,
+.dispatch-station .scan-feedback-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.dispatch-station h2,
+.dispatch-station h3 {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 600;
+	color: var(--heading-color, var(--text-color));
+}
+
+.dispatch-station .station-session,
+.dispatch-station .scan-session-summary,
+.dispatch-station .scan-history-note,
+.dispatch-station .scan-help,
+.dispatch-station .scan-mode-label {
+	color: var(--text-muted);
+	font-size: 12px;
+}
+
+.dispatch-station .scan-actions {
+	display: flex;
+	gap: 4px;
+	padding: 4px;
+	margin: 20px 0 24px;
+	border-radius: var(--border-radius, 8px);
+	background: var(--control-bg);
+}
+
+.dispatch-station .scan-action {
+	flex: 1;
+	min-height: 40px;
+	font-size: 14px;
+	font-weight: 500;
+	color: var(--text-color);
+	border: 1px solid transparent;
+	border-radius: var(--border-radius, 8px);
+	background: transparent;
+}
+
+.dispatch-station .scan-action.active {
+	background: var(--fg-color);
+	border-color: var(--border-color);
+	box-shadow: var(--shadow-sm);
+	font-weight: 600;
+}
+
+.dispatch-station .scan-action:focus-visible,
+.dispatch-station .scanner-input:focus-visible,
+.dispatch-station .start-scan:focus-visible {
+	outline: 2px solid var(--primary);
+	outline-offset: 2px;
+}
+
+.dispatch-station .scan-readiness {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.dispatch-station .scan-readiness strong {
+	font-size: 20px;
+	font-weight: 600;
+}
+
+.dispatch-station .readiness-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--text-on-green);
+	flex-shrink: 0;
+}
+
+.dispatch-station .scan-mode-label {
+	margin-left: auto;
+}
+
+.dispatch-station .scan-pending-label,
+.dispatch-station .scan-capture {
+	font-size: 12px;
+	color: var(--text-muted);
+}
+
+.dispatch-station .scan-pending-label {
+	flex-basis: 100%;
+	margin-left: 16px;
+}
+
+.dispatch-station .scan-capture {
+	margin-top: 12px;
+	overflow-wrap: anywhere;
+}
+
+.dispatch-station .scan-capture:empty {
+	display: none;
+}
+
+.dispatch-station .scan-help {
+	margin: 8px 0 20px;
+}
+
+.dispatch-station .scan-entry {
+	display: flex;
+	align-items: flex-end;
+	gap: 12px;
+}
+
+.dispatch-station .scan-entry-field {
+	flex: 1;
+	min-width: 0;
+}
+
+.dispatch-station label {
+	font-size: 12px;
+	color: var(--text-color);
+	margin-bottom: 6px;
+}
+
+.dispatch-station .scanner-input {
+	height: 40px;
+	background: var(--control-bg);
+	color: var(--text-color);
+	border: 1px solid var(--border-color);
+}
+
+.dispatch-station .scanner-input::placeholder {
+	color: var(--text-muted);
+}
+
+.dispatch-station .start-scan {
+	min-height: 40px;
+	flex-shrink: 0;
+}
+
+.dispatch-station .scan-feedback {
+	margin-top: 24px;
+	padding: 16px;
+	border: 1px solid var(--border-color);
+	border-left: 3px solid var(--text-on-green);
+	border-radius: var(--border-radius, 8px);
+	background: var(--control-bg);
+}
+
+.dispatch-station .scan-feedback-warning {
+	border-left-color: var(--text-on-orange);
+}
+
+.dispatch-station .scan-feedback-error {
+	border-left-color: var(--text-on-red);
+}
+
+.dispatch-station .scan-feedback p {
+	margin: 8px 0 0;
+	font-size: 13px;
+}
+
+.dispatch-station .scan-feedback-customer {
+	margin-top: 4px;
+	color: var(--text-muted);
+}
+
+.dispatch-station .scan-feedback-heading strong,
+.dispatch-station .scan-history strong {
+	overflow-wrap: anywhere;
+}
+
+.dispatch-station .scan-outcome {
+	display: inline-block;
+	padding: 3px 8px;
+	border-radius: var(--border-radius-sm, 6px);
+	font-size: 12px;
+	font-weight: 500;
+	background: var(--bg-green);
+	color: var(--text-on-green);
+	white-space: nowrap;
+}
+
+.dispatch-station .scan-outcome-warning {
+	background: var(--bg-orange);
+	color: var(--text-on-orange);
+}
+
+.dispatch-station .scan-outcome-pending {
+	background: var(--control-bg);
+	color: var(--text-color);
+}
+
+.dispatch-station .scan-outcome-error {
+	background: var(--bg-red);
+	color: var(--text-on-red);
+}
+
+.dispatch-station .scan-history-section {
+	margin-top: 28px;
+}
+
+.dispatch-station .scan-history-note {
+	margin: 6px 0 16px;
+}
+
+.dispatch-station .scan-history {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+	border-top: 1px solid var(--border-color);
+}
+
+.dispatch-station .scan-history-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+	align-items: start;
+	gap: 16px;
+	padding: 14px 0;
+	border-bottom: 1px solid var(--border-color);
+	font-size: 13px;
+}
+
+.dispatch-station .scan-history-identity,
+.dispatch-station .scan-history-outcome {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+}
+
+.dispatch-station .scan-history-identity > span,
+.dispatch-station .scan-history-detail,
+.dispatch-station time,
+.dispatch-station .scan-history-empty {
+	color: var(--text-muted);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.dispatch-station .scan-history-empty {
+	padding: 24px 0;
+}
+
+@media (max-width: 575px) {
+	.dispatch-station {
+		margin: 16px auto;
+		padding: 0 8px;
+	}
+	.dispatch-station-panel {
+		padding: 16px;
+	}
+	.dispatch-station .station-session {
+		display: none;
+	}
+	.dispatch-station .station-heading {
+		flex-wrap: wrap;
+	}
+	.dispatch-station .scan-mode-label {
+		flex-basis: 100%;
+		margin-left: 16px;
+	}
+	.dispatch-station .scan-entry {
+		flex-wrap: wrap;
+	}
+	.dispatch-station .scan-entry-field {
+		flex-basis: 100%;
+	}
+	.dispatch-station .scan-history-row {
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 8px;
+	}
+	.dispatch-station .scan-history-outcome {
+		grid-row: 2;
+		grid-column: 1 / -1;
+	}
+	.dispatch-station time {
+		grid-row: 1;
+		grid-column: 2;
+	}
 }
