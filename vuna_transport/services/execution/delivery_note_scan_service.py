@@ -18,6 +18,10 @@ DISPATCHED = "Dispatched"
 SCAN_ACTIONS = ("Loaded", "Dispatched")
 
 
+class DeliveryNoteAlreadyScannedError(frappe.ValidationError):
+	"""A valid, authorised scan that would repeat an existing state."""
+
+
 def _scan_role_field(action):
 	return {
 		"Loaded": "allowed_loaded_scan_roles",
@@ -30,7 +34,7 @@ def _configured_scan_roles(action):
 	if not fieldname:
 		return set()
 
-	settings = frappe.get_single("Transport Settings")
+	settings = frappe.get_cached_doc("Transport Settings")
 	roles = {row.role for row in (getattr(settings, fieldname, None) or []) if row.role}
 	return roles
 
@@ -67,7 +71,11 @@ def _resolve_qr_token(token):
 	expected = hmac.new(_secret().encode(), payload.encode(), hashlib.sha256).hexdigest()
 	if version != "VUNA-DN-1" or not hmac.compare_digest(signature, expected):
 		frappe.throw(_("Invalid Delivery Note QR code."), frappe.ValidationError)
-	return frappe.get_doc("Delivery Note", name)
+	# Scan state is on the parent. Let permission hooks load child tables only
+	# if needed; older supported Frappe builds fall back to the normal loader.
+	loader = getattr(frappe, "get_lazy_doc", frappe.get_doc)
+	# Serialise scans of the same note across tabs/devices, not just this page.
+	return loader("Delivery Note", name, for_update=True)
 
 
 def _require_scan_action_permission(action):
@@ -120,7 +128,8 @@ def scan_delivery_note_qr(
 		frappe.throw(
 			_("Delivery Note {0} is {1}; it cannot be marked {2}.").format(
 				doc.name, current_status, action.lower()
-			)
+			),
+			DeliveryNoteAlreadyScannedError if current_status == new_status else frappe.ValidationError,
 		)
 
 	event = frappe.get_doc(
@@ -150,6 +159,7 @@ def scan_delivery_note_qr(
 
 	return {
 		"delivery_note": doc.name,
+		"customer_name": getattr(doc, "customer_name", None) or getattr(doc, "customer", None),
 		"previous_status": previous_status,
 		"status": new_status,
 		"event": event.name,
