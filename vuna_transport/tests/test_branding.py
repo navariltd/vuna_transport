@@ -216,41 +216,67 @@ class TestVunaTransportBranding(IntegrationTestCase):
 		self.assertEqual(bootinfo.desktop_icons[1]["label"], "Dispatch Operations")
 		self.assertEqual(bootinfo.desktop_icons[1]["parent_icon"], "My Fleet")
 
-	def test_b09_coinstalled_with_vunapos_no_conflict(self):
-		from vunapos.branding import apply_branding_to_boot as apply_vunapos_boot
-
-		pos_doc = frappe.get_single("POS Settings")
-		pos_doc.set("vunapos_app_title", "ShopPOS")
-		pos_doc.save()
-
+	def test_b09_coinstalled_apps_not_overwritten(self):
+		default_title, default_logo = get_default_branding()
 		tr_doc = frappe.get_single(SETTINGS_DOCTYPE)
 		tr_doc.set(TITLE_FIELD, "TruckOps")
 		tr_doc.save()
 
+		sibling_entry = {
+			"app_name": "vunapos",
+			"app_title": "ShopPOS",
+			"app_logo_url": "/files/shop-pos.png?v=12345678",
+			"app_route": "/vunapos",
+			"desk_route": "/desk/vunapos/pos-profile",
+			"on_apps_screen": True,
+			"dock": [],
+		}
+		sibling_icon = {
+			"name": "VunaPOS",
+			"label": "ShopPOS",
+			"icon_type": "App",
+			"app": "vunapos",
+			"standard": 1,
+			"logo_url": "/files/shop-pos.png?v=12345678",
+		}
 		bootinfo = frappe._dict(
 			app_data=[
-				{
-					"app_name": "vunapos",
-					"app_title": "VunaPOS",
-					"app_logo_url": "/assets/vunapos/logo.png",
-					"app_route": "/vunapos",
-					"desk_route": "/desk/vunapos/pos-profile",
-					"on_apps_screen": True,
-					"dock": [],
-				},
+				dict(sibling_entry),
 				{
 					"app_name": APP_NAME,
-					"app_title": "Vuna Transport",
-					"app_logo_url": "/assets/vuna_transport/images/vuna_transport.png",
+					"app_title": default_title,
+					"app_logo_url": default_logo,
 					"app_route": "/desk/vuna_transport",
 					"on_apps_screen": True,
 					"dock": [],
 				},
-			]
+			],
+			desktop_icons=[
+				dict(sibling_icon),
+				{
+					"name": "Vuna Transport",
+					"label": default_title,
+					"icon_type": "App",
+					"app": APP_NAME,
+					"standard": 1,
+					"logo_url": default_logo,
+				},
+			],
 		)
 		with patch("frappe.get_installed_apps", return_value=["frappe", "erpnext", "vunapos", APP_NAME]):
-			apply_vunapos_boot(bootinfo)
 			apply_branding_to_boot(bootinfo)
 
-		self.assertEqual(bootinfo.app_data[0]["app_title"], "ShopPOS")
+		self.assertEqual(bootinfo.app_data[0], sibling_entry)
+		self.assertEqual(bootinfo.desktop_icons[0], sibling_icon)
 		self.assertEqual(bootinfo.app_data[1]["app_title"], "TruckOps")
+		self.assertEqual(bootinfo.desktop_icons[1]["label"], "TruckOps")
+
+		tr_doc.set(TITLE_FIELD, "")
+		tr_doc.save()
+		with patch("frappe.get_installed_apps", return_value=["frappe", "erpnext", "vunapos", APP_NAME]):
+			apply_branding_to_boot(bootinfo)
+
+		self.assertEqual(bootinfo.app_data[0], sibling_entry)
+		self.assertEqual(bootinfo.desktop_icons[0], sibling_icon)
+		self.assertEqual(bootinfo.app_data[1]["app_title"], default_title)
+		self.assertEqual(bootinfo.desktop_icons[1]["label"], default_title)
