@@ -60,6 +60,36 @@ class TestReturnFollowups(unittest.TestCase):
 	def test_undecided_source_does_not_close_after_physical_receipt(self):
 		self.assertFalse(service.source_commercial_complete(self.request, self.source))
 
+	def test_declined_goods_do_not_require_credit_or_replacement(self):
+		self.request.receipt_outcomes = [
+			Row(
+				return_request_item=self.item.name,
+				received_qty=1,
+				refused_qty=1,
+				status="Recorded",
+				resolution="Return Declined",
+			)
+		]
+		rows = service.source_returned_rows(self.request, ("Delivery Note", "DN-1"))
+		self.assertEqual(rows[0].requested_return_qty, 1)
+		self.assertEqual(self.item.requested_return_qty, 2)  # The approved request remains unchanged.
+		self.source.commercial_resolution = "Credit Customer"
+		with patch.object(service, "_credit_quantities", return_value={"ORIGINAL-1": 12}):
+			self.assertTrue(service.source_commercial_complete(self.request, self.source))
+
+	def test_all_declined_source_needs_no_fictitious_commercial_document(self):
+		self.request.receipt_outcomes = [
+			Row(
+				return_request_item=self.item.name,
+				received_qty=0,
+				refused_qty=2,
+				status="Recorded",
+				resolution="Return Declined",
+			)
+		]
+		with patch.object(service, "posted_stock", return_value={}):
+			self.assertTrue(service.source_commercial_complete(self.request, self.source))
+
 	def test_no_further_action_requires_audit_and_explanation(self):
 		self.source.commercial_resolution = "No Further Action"
 		self.assertFalse(service.source_commercial_complete(self.request, self.source))

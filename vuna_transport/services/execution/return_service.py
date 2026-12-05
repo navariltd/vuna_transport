@@ -353,10 +353,19 @@ def _get_source_sales_invoices(delivery_note):
 
 
 def get_return_request_state(request):
-	"""Derive return progress from ERPNext documents instead of browser-maintained status."""
-	from vuna_transport.services.execution.multi_source_return_service import is_multi_source, state
+	from vuna_transport.services.execution.return_receipt_outcome_service import apply_state
 
-	if is_multi_source(request):
+	return apply_state(request, _base_return_request_state(request))
+
+
+def _base_return_request_state(request):
+	"""Derive return progress from ERPNext documents instead of browser-maintained status."""
+	from vuna_transport.services.execution.multi_source_return_service import (
+		state,
+		uses_document_workflow,
+	)
+
+	if uses_document_workflow(request):
 		return state(request)
 	if request.get("return_context") == "Depot":
 		from vuna_transport.services.execution.depot_return_service import depot_return_state
@@ -530,14 +539,22 @@ def _has_completed_commercial_resolution(request):
 
 
 def _apply_return_state(request, state):
-	from vuna_transport.services.execution.multi_source_return_service import is_multi_source
+	from vuna_transport.services.execution.multi_source_return_service import (
+		uses_document_workflow,
+	)
 
 	request.status = state["status"]
 	request.expected_return_qty = state["expected_return_qty"]
 	request.returned_qty = state["returned_qty"]
+	request.refused_qty = state.get("refused_qty", 0)
+	request.open_refused_qty = state.get("open_refused_qty", 0)
 	request.diverted_qty = state.get("diverted_qty", 0)
 	request.return_difference_qty = state["return_difference_qty"]
+	from vuna_transport.services.execution.return_receipt_outcome_service import totals
+
+	receipts = totals(request)
 	for row in request.items:
+		row.refused_qty = receipts[row.name]["refused"]
 		row.received_qty = state["returned_by_item"].get(
 			row.name
 			if request.get("return_context") == "Depot"
@@ -548,10 +565,11 @@ def _apply_return_state(request, state):
 		row.remaining_qty = max(
 			flt(row.requested_return_qty)
 			- flt(row.received_qty)
+			- flt(state.get("receipt_declined_by_item", {}).get(row.name))
 			- (flt(row.diverted_qty) if request.get("return_context") == "Depot" else 0),
 			0,
 		)
-		if request.get("return_context") == "Depot" or is_multi_source(request):
+		if request.get("return_context") == "Depot" or uses_document_workflow(request):
 			factor = flt(row.conversion_factor) or 1
 			key = (
 				row.name
@@ -568,8 +586,8 @@ def recalculate_return_request(return_request):
 		return None
 	request = frappe.get_doc("Return Request", return_request)
 	from vuna_transport.services.execution.multi_source_return_service import (
-		is_multi_source,
 		refresh_document_index,
+		uses_document_workflow,
 	)
 
 	state = get_return_request_state(request)
@@ -581,6 +599,8 @@ def recalculate_return_request(return_request):
 			"status": request.status,
 			"expected_return_qty": request.expected_return_qty,
 			"returned_qty": request.returned_qty,
+			"refused_qty": request.refused_qty,
+			"open_refused_qty": request.open_refused_qty,
 			"diverted_qty": request.diverted_qty,
 			"return_difference_qty": request.return_difference_qty,
 		},
@@ -589,10 +609,11 @@ def recalculate_return_request(return_request):
 	for row in request.items:
 		values = {
 			"received_qty": row.received_qty,
+			"refused_qty": row.refused_qty,
 			"remaining_qty": row.remaining_qty,
 			"diverted_qty": row.diverted_qty,
 		}
-		if request.get("return_context") == "Depot" or is_multi_source(request):
+		if request.get("return_context") == "Depot" or uses_document_workflow(request):
 			values.update(
 				accepted_return_qty=row.accepted_return_qty, rejected_return_qty=row.rejected_return_qty
 			)
@@ -602,7 +623,7 @@ def recalculate_return_request(return_request):
 			values,
 			update_modified=False,
 		)
-	if is_multi_source(request):
+	if uses_document_workflow(request):
 		from vuna_transport.services.execution.return_followup_service import source_commercial_complete
 
 		refresh_document_index(request, persist=True)
@@ -906,10 +927,10 @@ def create_return_stock_document(return_request: str):
 	require_document_permission(request, "read")
 	from vuna_transport.services.execution.multi_source_return_service import (
 		create_return_documents,
-		is_multi_source,
+		uses_document_workflow,
 	)
 
-	if is_multi_source(request):
+	if uses_document_workflow(request):
 		return {"documents": create_return_documents(return_request)}
 	require_company_access(request.company)
 	if request.docstatus != 1:
@@ -1180,9 +1201,12 @@ def validate_linked_sales_return_submission(doc, method=None):
 	if not return_request:
 		return
 	request = frappe.get_doc("Return Request", return_request)
-	from vuna_transport.services.execution.multi_source_return_service import is_multi_source, validate_target
+	from vuna_transport.services.execution.multi_source_return_service import (
+		uses_document_workflow,
+		validate_target,
+	)
 
-	if is_multi_source(request):
+	if uses_document_workflow(request):
 		validate_target(doc, request)
 		return
 	require_company_access(request.company)
@@ -1203,11 +1227,14 @@ def validate_linked_sales_invoice_credit_note_submission(doc, method=None):
 	"""Keep a direct stock-invoice credit note within its Return Request quantity."""
 	if not doc.is_return:
 		return
-	from vuna_transport.services.execution.multi_source_return_service import is_multi_source, validate_target
+	from vuna_transport.services.execution.multi_source_return_service import (
+		uses_document_workflow,
+		validate_target,
+	)
 
 	if doc.get("vuna_return_request"):
 		request = frappe.get_doc("Return Request", doc.vuna_return_request)
-		if is_multi_source(request):
+		if uses_document_workflow(request):
 			validate_target(doc, request)
 			return
 	return_request = frappe.db.get_value("Return Request", {"credit_note": doc.name, "docstatus": 1}, "name")
@@ -1352,12 +1379,16 @@ def validate_sales_return_request_link(doc, method=None):
 			{"return_stock_document": doc.name, "docstatus": ["!=", 2]},
 			"name",
 		)
-		return
+		if not doc.vuna_return_request:
+			return
 
 	request = frappe.get_doc("Return Request", doc.vuna_return_request)
-	from vuna_transport.services.execution.multi_source_return_service import is_multi_source, validate_target
+	from vuna_transport.services.execution.multi_source_return_service import (
+		uses_document_workflow,
+		validate_target,
+	)
 
-	if is_multi_source(request):
+	if uses_document_workflow(request):
 		validate_target(doc, request)
 		return
 	require_document_permission(request, "read")
@@ -1680,11 +1711,14 @@ def _get_return_request_item_for_quality_inspection(doc):
 
 
 def sync_return_request_from_commercial_document(doc, method=None):
-	from vuna_transport.services.execution.multi_source_return_service import is_multi_source, sync_document
+	from vuna_transport.services.execution.multi_source_return_service import (
+		sync_document,
+		uses_document_workflow,
+	)
 
 	if getattr(doc, "vuna_return_request", None):
 		request = frappe.get_doc("Return Request", doc.vuna_return_request)
-		if is_multi_source(request):
+		if uses_document_workflow(request):
 			sync_document(doc)
 			return
 	if doc.doctype == "Sales Invoice" and getattr(doc, "is_return", False):
