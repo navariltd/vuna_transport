@@ -13,19 +13,27 @@ from vuna_transport.services.execution.shipment_diversion_documents import (
 	existing_document,
 	posted_return,
 )
+from vuna_transport.services.execution.shipment_diversion_reallocation import execution_view, source_context
 from vuna_transport.services.shared.security_service import require_document_permission
 
 
 def _trip(doc):
+	doc = execution_view(doc)
 	trip = frappe.get_doc("Delivery Trip", doc.delivery_trip, for_update=True)
 	require_document_permission(trip, "write")
+	if trip.docstatus == 2 or trip.status == "Cancelled":
+		frappe.throw(_("A cancelled trip cannot receive this diversion."))
 	if (
 		trip.docstatus != 1
 		or trip.company != doc.company
 		or (trip.get("vuna_current_vehicle") or trip.vehicle) != doc.vehicle
 		or (trip.get("vuna_current_driver") or trip.driver) != doc.driver
 	):
-		frappe.throw(_("The original trip must still use the approved company, vehicle and driver."))
+		frappe.throw(
+			_(
+				"The original trip must still use the approved company, vehicle and driver. Use Reconcile Reallocation on the diversion after a vehicle or driver handover."
+			)
+		)
 	return trip
 
 
@@ -54,11 +62,16 @@ def resume_original_trip(shipment_diversion: str) -> str:
 			_("Save the diversion reason and confirm that the selected goods are on this vehicle first.")
 		)
 	context = (
-		_get_shipment_diversion_context(doc.return_request, for_update=True, allow_resolved=True)
-		if doc.get("previous_diversion")
-		else _get_shipment_diversion_context(doc.return_request, for_update=True)
+		source_context(doc)
+		if doc.get("execution_reallocation")
+		else (
+			_get_shipment_diversion_context(doc.return_request, for_update=True, allow_resolved=True)
+			if doc.get("previous_diversion")
+			else _get_shipment_diversion_context(doc.return_request, for_update=True)
+		)
 	)
 	_diversion_context_checks(context, custody_confirmed=True)
+	doc = execution_view(doc)
 	trip = _trip(doc)
 	if trip.status == "Cancelled":
 		frappe.throw(_("A cancelled trip cannot be resumed."))
@@ -109,6 +122,40 @@ def resume_original_trip(shipment_diversion: str) -> str:
 		),
 	)
 	return trip.name
+
+
+@frappe.whitelist(methods=["POST"])
+def assign_diversion_to_trip(shipment_diversion: str, confirm_reopen: bool = False) -> dict:
+	"""One explicit operation: optionally reopen, then assign, in one transaction."""
+	from vuna_transport.services.execution.shipment_diversion_service import _lock_diversion_source
+
+	preview = frappe.get_doc("Shipment Diversion", shipment_diversion)
+	require_document_permission(preview, "write")
+	_lock_diversion_source(preview.return_request)
+	doc = frappe.get_doc("Shipment Diversion", shipment_diversion, for_update=True)
+	if doc.docstatus != 1:
+		frappe.throw(_("Approve the Shipment Diversion before adding it to a trip."))
+	if existing := frappe.db.get_value(
+		"Transport Trip Task", {"shipment_diversion": doc.name, "status": ["!=", "Cancelled"]}, "name"
+	):
+		return {"task": existing, "trip": doc.delivery_trip, "requires_confirmation": False}
+	if doc.get("status") in ("Completed", "Needs Review", "Cancelled"):
+		frappe.throw(_("This diversion cannot be assigned again. Review its execution history."))
+	trip = _trip(doc)
+	if trip.status == "Cancelled":
+		frappe.throw(_("A cancelled trip cannot receive this diversion."))
+	reopen = trip.status == "Completed" or bool(trip.get("vuna_actual_completion"))
+	if reopen and not cint(confirm_reopen):
+		return {"trip": trip.name, "requires_confirmation": True}
+	frappe.db.savepoint("assign_diversion_trip")
+	try:
+		if reopen:
+			resume_original_trip(doc.name)
+		task = add_diversion_to_trip(doc.name)
+	except Exception:
+		frappe.db.rollback(save_point="assign_diversion_trip")
+		raise
+	return {"task": task, "trip": trip.name, "requires_confirmation": False}
 
 
 @frappe.whitelist()
@@ -231,7 +278,7 @@ def depot_context(task):
 		or task.status == "Cancelled"
 	):
 		frappe.throw(_("Select an active depot diversion delivery task."))
-	doc = frappe.get_doc("Shipment Diversion", task.shipment_diversion)
+	doc = execution_view(frappe.get_doc("Shipment Diversion", task.shipment_diversion))
 	trip = frappe.get_doc("Delivery Trip", task.delivery_trip)
 	entry = frappe.get_doc("Stock Entry", task.dispatch_stock_entry, for_update=True)
 	if (

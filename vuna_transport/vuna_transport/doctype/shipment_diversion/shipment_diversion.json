@@ -42,6 +42,7 @@
   "stock_entry",
   "execution_task",
   "execution_stop",
+  "execution_reallocation",
   "trip_resumed_by",
   "trip_resumed_on",
   "amended_from"
@@ -225,8 +226,23 @@
    "label": "Connections",
    "show_dashboard": 1
   },
-  {"fieldname":"previous_diversion","fieldtype":"Link","label":"Previous Diversion","options":"Shipment Diversion","read_only":1,"no_copy":1,"search_index":1},
-  {"fieldname":"previous_proof_of_delivery","fieldtype":"Link","label":"Previous Delivery Proof","options":"Proof of Delivery","read_only":1,"no_copy":1},
+  {
+   "fieldname": "previous_diversion",
+   "fieldtype": "Link",
+   "label": "Previous Diversion",
+   "options": "Shipment Diversion",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "previous_proof_of_delivery",
+   "fieldtype": "Link",
+   "label": "Previous Delivery Proof",
+   "options": "Proof of Delivery",
+   "read_only": 1,
+   "no_copy": 1
+  },
   {
    "fieldname": "proof_of_delivery",
    "search_index": 1,
@@ -327,10 +343,18 @@
    "read_only": 1,
    "no_copy": 1,
    "print_hide": 1
+  },
+  {
+   "fieldname": "execution_reallocation",
+   "fieldtype": "Link",
+   "options": "Shipment Diversion Reallocation",
+   "label": "Active Vehicle Handover",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "links": [],
- "modified": "2026-12-04 01:51:07.157449",
+ "modified": "2026-12-05 14:37:31.957571",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Shipment Diversion",

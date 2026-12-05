@@ -106,6 +106,104 @@ function load(script) {
   return { handlers, context, frappe, calls };
 }
 
+test("reallocation replaces Add to Trip with an explicit evidence-backed handover", () => {
+  const state = load(
+    "../vuna_transport/doctype/shipment_diversion/shipment_diversion.js"
+  );
+  const actions = new Map();
+  const creates = [];
+  const dialogs = [];
+  const calls = [];
+  let reloads = 0;
+  state.frappe.ui.Dialog = class {
+    constructor(options) {
+      Object.assign(this, options);
+      dialogs.push(this);
+    }
+    show() {}
+    hide() {}
+  };
+  state.frappe.call = (options) => calls.push(options);
+  const frm = {
+    doc: {
+      name: "SD",
+      docstatus: 1,
+      status: "Approved",
+      return_request: "RR",
+      destination_type: "Customer",
+      company: "Company",
+      __onload: { reallocation_available: true },
+    },
+    perm: [{ write: 1 }],
+    is_dirty: () => false,
+    set_intro() {},
+    reload_doc: () => reloads++,
+    add_custom_button(label, callback, group) {
+      if (group === "Actions") actions.set(label, callback);
+      if (group === "Create") creates.push(label);
+    },
+  };
+  state.handlers["Shipment Diversion"].refresh(frm);
+  assert.ok(actions.has("Reconcile Reallocation"));
+  assert.equal(actions.has("Add to Trip"), false);
+  assert.deepEqual(creates, ["Sales Return"]);
+  actions.get("Reconcile Reallocation")();
+  calls[0].callback({
+    message: {
+      from_vehicle: "OLD",
+      from_driver: "D1",
+      from_warehouse: "W1",
+      to_vehicle: "NEW",
+      to_driver: "D2",
+      to_warehouse: "W2",
+      allocation: "VA2",
+      transfer_required: true,
+      modified: "SNAPSHOT",
+    },
+  });
+  const transfer = dialogs[0].fields.find(
+    (f) => f.fieldname === "transfer_stock_entry"
+  );
+  assert.equal(transfer.reqd, true);
+  assert.equal(transfer.get_query().filters.docstatus, 1);
+  dialogs[0].primary_action({
+    transfer_stock_entry: "SE",
+    reason: "Goods handed over",
+    custody_confirmed: 1,
+  });
+  assert.equal(calls[1].type, "POST");
+  assert.equal(calls[1].args.allocation, "VA2");
+  assert.equal(calls[1].args.modified, "SNAPSHOT");
+  assert.equal(calls[1].args.transfer_stock_entry, "SE");
+  assert.equal(reloads, 0);
+  calls[1].callback({ message: "HANDOVER" });
+  assert.equal(reloads, 1);
+});
+
+test("reallocation dialog does not request an unnecessary transfer for driver-only changes", () => {
+  const state = load(
+    "../vuna_transport/doctype/shipment_diversion/shipment_diversion.js"
+  );
+  let dialog;
+  state.frappe.ui.Dialog = class {
+    constructor(options) {
+      dialog = options;
+    }
+    show() {}
+  };
+  state.frappe.call = (options) =>
+    options.callback({ message: { transfer_required: false } });
+  state.context.reconcile_diversion_reallocation({
+    doc: { name: "SD" },
+    is_dirty: () => false,
+  });
+  const transfer = dialog.fields.find(
+    (f) => f.fieldname === "transfer_stock_entry"
+  );
+  assert.equal(transfer.hidden, true);
+  assert.equal(transfer.reqd, false);
+});
+
 test("Divert Shipment opens a linked unsaved plan only from an eligible customer return", () => {
   const state = load(
     "../vuna_transport/doctype/return_request/return_request.js"
@@ -321,7 +419,7 @@ test("unapproved and read-only diversions do not offer document creation", () =>
   });
 });
 
-test("trip resumption is an explicit confirmed dispatcher action", () => {
+test("Add to Trip is the single action and only a completed-trip response prompts for reopening", () => {
   const state = load(
     "../vuna_transport/doctype/shipment_diversion/shipment_diversion.js"
   );
@@ -336,6 +434,7 @@ test("trip resumption is an explicit confirmed dispatcher action", () => {
     perm: [{ write: 1 }],
     set_intro() {},
     is_dirty: () => false,
+    reload_doc() {},
     add_custom_button: (label, callback, group) => {
       if (group === "Actions") actions.set(label, callback);
     },
@@ -349,12 +448,18 @@ test("trip resumption is an explicit confirmed dispatcher action", () => {
   };
   state.handlers["Shipment Diversion"].refresh(frm);
   assert.equal(request, undefined);
-  assert.ok(actions.has("Add to Original Trip"));
-  actions.get("Resume Original Trip")();
-  assert.equal(request, undefined);
+  assert.ok(actions.has("Add to Trip"));
+  assert.equal(actions.has("Resume Original Trip"), false);
+  assert.equal(actions.has("Add to Original Trip"), false);
+  actions.get("Add to Trip")();
+  assert.match(request.method, /assign_diversion_to_trip$/);
+  assert.equal(confirmation, undefined);
+  request.callback({ message: { requires_confirmation: true, trip: "TRIP" } });
   confirmation();
-  assert.match(request.method, /resume_original_trip$/);
+  assert.match(request.method, /assign_diversion_to_trip$/);
   assert.equal(request.args.shipment_diversion, "SD");
+  assert.equal(request.args.confirm_reopen, true);
+  assert.equal(request.type, "POST");
 });
 
 test("depot exceptions offer a follow-up without offering a second Sales Return", () => {

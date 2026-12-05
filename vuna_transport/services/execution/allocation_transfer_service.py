@@ -22,8 +22,32 @@ def allocation_stock_entry(allocation, load):
 
 
 def resolve_vehicle_transit_warehouse(allocation, check_permissions=True):
+	from vuna_transport.services.execution.vehicle_inventory_service import (
+		dimensioned_warehouse,
+		mapped_warehouse,
+	)
+
+	mapped = mapped_warehouse(allocation.vehicle)
+	if mapped:
+		warehouse = frappe.get_doc("Warehouse", mapped)
+		if (
+			warehouse.company != allocation.company
+			or warehouse.disabled
+			or warehouse.is_group
+			or warehouse.warehouse_type != "Transit"
+		):
+			frappe.throw(
+				_("The Vehicle's Transit Warehouse must be active, non-group and in the allocation company.")
+			)
+		if check_permissions:
+			require_document_permission(warehouse)
+		return warehouse.name
 	if not frappe.get_meta("Warehouse").has_field("vehicle"):
-		frappe.throw(_("Configure a Vehicle link on Warehouse before preparing vehicle transit stock."))
+		frappe.throw(
+			_("Set Transit Warehouse on Vehicle {0} before preparing vehicle stock.").format(
+				allocation.vehicle
+			)
+		)
 	names = frappe.get_all(
 		"Warehouse",
 		filters={
@@ -38,11 +62,15 @@ def resolve_vehicle_transit_warehouse(allocation, check_permissions=True):
 	)
 	if len(names) != 1:
 		frappe.throw(
-			_("Link exactly one active Transit Warehouse to Vehicle {0} in this company.").format(
-				allocation.vehicle
-			)
+			_(
+				"Set Transit Warehouse on Vehicle {0}, or configure exactly one dedicated Transit Warehouse for legacy stock."
+			).format(allocation.vehicle)
 		)
 	warehouse = frappe.get_doc("Warehouse", names[0])
+	if dimensioned_warehouse(warehouse.name):
+		frappe.throw(
+			_("Set Transit Warehouse on this Vehicle to use the shared warehouse's vehicle-specific stock.")
+		)
 	if check_permissions:
 		require_document_permission(warehouse)
 	return warehouse.name
@@ -76,6 +104,9 @@ def set_allocation_stock_defaults(entry, allocation):
 		for field, value in (("vehicle", allocation.vehicle), ("driver", allocation.driver)):
 			if doc.meta.has_field(field):
 				doc.set(field, value)
+	from vuna_transport.services.execution.vehicle_inventory_service import apply_vehicle_dimensions
+
+	apply_vehicle_dimensions(entry, vehicle=allocation.vehicle)
 
 
 @frappe.whitelist()

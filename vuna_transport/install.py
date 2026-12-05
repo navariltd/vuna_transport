@@ -24,12 +24,19 @@ def after_install():
 
 	ensure_item_transport_requirement()
 	ensure_sales_invoice_return_reference()
+	ensure_vehicle_inventory()
 	ensure_transport_uoms()
 	normalize_transport_cost_natures()
 	ensure_transport_demand_sources()
 	ensure_dispatch_scan_roles()
 	ensure_delivery_methods()
 	initialize_driver_stock_policy()
+
+
+def ensure_vehicle_inventory():
+	from vuna_transport.services.execution.vehicle_inventory_service import ensure_vehicle_inventory as setup
+
+	setup()
 
 
 def ensure_sales_invoice_return_reference():

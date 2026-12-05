@@ -28,28 +28,67 @@ frappe.ui.form.on("Shipment Diversion", {
 			frm.doc.docstatus !== 2 &&
 			frm.perm?.some((p) => p.write)
 		) {
-			const execute = (method) => {
+			const execute = (method, extra_args = {}) => {
 				if (frm.is_dirty()) return frappe.msgprint(__("Save your changes first."));
 				frappe.call({
 					method: `vuna_transport.services.execution.shipment_diversion_execution.${method}`,
-					args: { shipment_diversion: frm.doc.name },
+					args: { shipment_diversion: frm.doc.name, ...extra_args },
+					type: "POST",
 					freeze: true,
-					callback: () => frm.reload_doc(),
+					callback: ({ message }) => {
+						if (message?.requires_confirmation) {
+							frappe.confirm(
+								__(
+									"Reopen the completed original trip and add this diversion? Vehicle and driver availability will be checked."
+								),
+								() => execute("assign_diversion_to_trip", { confirm_reopen: true })
+							);
+							return;
+						}
+						frm.reload_doc();
+					},
 				});
 			};
-			if (!frm.doc.execution_task && !["Completed", "Needs Review"].includes(frm.doc.status))
-				frm.add_custom_button(
-					__("Resume Original Trip"),
-					() =>
-						frappe.confirm(
-							__(
-								"Resume the original trip for these goods? Vehicle and driver availability will be checked."
-							),
-							() => execute("resume_original_trip")
-						),
-					__("Actions")
-				);
 			if (frm.doc.docstatus === 1) {
+				if (frm.doc.__onload?.reallocation_available)
+					frm.add_custom_button(
+						__("Reconcile Reallocation"),
+						() => reconcile_diversion_reallocation(frm),
+						__("Actions")
+					);
+				if (
+					frm.doc.execution_reallocation &&
+					!frm.doc.previous_diversion &&
+					!frm.doc.execution_task &&
+					frm.doc.status === "Approved"
+				)
+					frm.add_custom_button(
+						__("Undo Vehicle Handover"),
+						() =>
+							frappe.prompt(
+								{
+									fieldname: "reason",
+									fieldtype: "Small Text",
+									label: __("Reason"),
+									reqd: 1,
+								},
+								({ reason }) =>
+									frappe.call({
+										method: "vuna_transport.services.execution.shipment_diversion_reallocation.undo_reallocation",
+										type: "POST",
+										args: {
+											shipment_diversion: frm.doc.name,
+											reason,
+											expected_reallocation: frm.doc.execution_reallocation,
+										},
+										freeze: true,
+										callback: () => frm.reload_doc(),
+									}),
+								__("Undo Handover — Stock Will Not Be Reversed"),
+								__("Undo Handover")
+							),
+						__("Actions")
+					);
 				if (
 					frm.doc.destination_type === "Depot" &&
 					frm.doc.status === "Needs Review" &&
@@ -67,13 +106,17 @@ frappe.ui.form.on("Shipment Diversion", {
 						},
 						__("Actions")
 					);
-				if (!frm.doc.execution_task)
+				if (
+					!frm.doc.execution_task &&
+					!frm.doc.__onload?.reallocation_available &&
+					!["Completed", "Needs Review", "Cancelled"].includes(frm.doc.status)
+				)
 					frm.add_custom_button(
-						__("Add to Original Trip"),
-						() => execute("add_diversion_to_trip"),
+						__("Add to Trip"),
+						() => execute("assign_diversion_to_trip"),
 						__("Actions")
 					);
-				else
+				else if (frm.doc.execution_task)
 					frm.add_custom_button(
 						__("Remove Trip Assignment"),
 						() =>
@@ -142,6 +185,7 @@ frappe.ui.form.on("Shipment Diversion", {
 				actions.push(["Sales Order", "Sales Order"], ["Delivery Note", "Delivery Note"]);
 			else actions.push(["Stock Entry", "Stock Entry"]);
 			for (const [label, doctype] of actions) {
+				if (frm.doc.__onload?.reallocation_available && label !== "Sales Return") continue;
 				if (!frappe.model.can_create(doctype)) continue;
 				frm.add_custom_button(
 					__(label),
@@ -176,6 +220,108 @@ frappe.ui.form.on("Shipment Diversion", {
 		frm.set_value("delivery_address", "");
 	},
 });
+
+function reconcile_diversion_reallocation(frm) {
+	if (frm.is_dirty()) return frappe.msgprint(__("Save your changes first."));
+	const diversion_name = frm.doc.name;
+	frappe.call({
+		method: "vuna_transport.services.execution.shipment_diversion_reallocation.get_reallocation_context",
+		args: { shipment_diversion: diversion_name },
+		callback({ message: context }) {
+			if (!context || frm.doc.name !== diversion_name) return;
+			const dialog = new frappe.ui.Dialog({
+				title: __("Reconcile Reallocation"),
+				fields: [
+					{
+						fieldname: "from_vehicle",
+						fieldtype: "Data",
+						label: __("Previous Vehicle"),
+						default: context.from_vehicle,
+						read_only: 1,
+					},
+					{
+						fieldname: "from_driver",
+						fieldtype: "Data",
+						label: __("Previous Driver"),
+						default: context.from_driver,
+						read_only: 1,
+					},
+					{ fieldtype: "Column Break" },
+					{
+						fieldname: "to_vehicle",
+						fieldtype: "Data",
+						label: __("Replacement Vehicle"),
+						default: context.to_vehicle,
+						read_only: 1,
+					},
+					{
+						fieldname: "to_driver",
+						fieldtype: "Data",
+						label: __("Replacement Driver"),
+						default: context.to_driver,
+						read_only: 1,
+					},
+					{ fieldtype: "Section Break" },
+					{
+						fieldname: "transfer_stock_entry",
+						fieldtype: "Link",
+						options: "Stock Entry",
+						label: __("Handover Stock Entry"),
+						reqd: context.transfer_required,
+						hidden: !context.transfer_required,
+						description: __(
+							"Submitted transfer from {0} to {1}. Stock is not posted by this action.",
+							[context.from_warehouse, context.to_warehouse]
+						),
+						get_query: () => ({
+							filters: {
+								company: frm.doc.company,
+								docstatus: 1,
+								purpose: "Material Transfer",
+								add_to_transit: 0,
+							},
+						}),
+					},
+					{
+						fieldname: "reason",
+						fieldtype: "Small Text",
+						label: __("Handover Reason"),
+						reqd: 1,
+					},
+					{
+						fieldname: "custody_confirmed",
+						fieldtype: "Check",
+						label: __("Selected goods are on the replacement vehicle"),
+						reqd: 1,
+					},
+				],
+				primary_action_label: __("Confirm Handover"),
+				primary_action(values) {
+					if (frm.is_dirty() || frm.doc.name !== diversion_name)
+						return frappe.msgprint(
+							__("The diversion changed. Reopen the reconciliation dialog.")
+						);
+					frappe.call({
+						method: "vuna_transport.services.execution.shipment_diversion_reallocation.reconcile_reallocation",
+						type: "POST",
+						args: {
+							shipment_diversion: diversion_name,
+							allocation: context.allocation,
+							modified: context.modified,
+							...values,
+						},
+						freeze: true,
+						callback() {
+							dialog.hide();
+							frm.reload_doc();
+						},
+					});
+				},
+			});
+			dialog.show();
+		},
+	});
+}
 
 function select_existing_diversion_order(frm) {
 	if (frm.is_dirty()) return frappe.msgprint(__("Save your changes first."));

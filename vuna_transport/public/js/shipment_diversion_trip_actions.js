@@ -40,12 +40,7 @@ vuna_transport.diversion.add_trip_actions = async function (frm) {
 		frm.add_custom_button(label, action, __("Actions"));
 		frm._diversion_trip_buttons.push(label);
 	};
-	if (diversion.execution_task) {
-		add_button(__("View Delivery Trip"), () =>
-			frappe.set_route("Form", "Delivery Trip", diversion.delivery_trip)
-		);
-		return;
-	}
+	if (diversion.execution_task) return;
 	if (
 		(customer && docstatus !== 1) ||
 		(depot && docstatus !== 0) ||
@@ -58,40 +53,56 @@ vuna_transport.diversion.add_trip_actions = async function (frm) {
 		"name",
 		"status",
 		"vuna_actual_completion",
+		"vehicle",
+		"driver",
+		"vuna_current_vehicle",
+		"vuna_current_driver",
 	]);
 	if (!current() || !trip || trip.status === "Cancelled") return;
-	const execute = async (method) => {
+	let vehicle = diversion.vehicle;
+	let driver = diversion.driver;
+	if (diversion.execution_reallocation) {
+		const handover = await frappe.db.get_doc(
+			"Shipment Diversion Reallocation",
+			diversion.execution_reallocation
+		);
+		if (!current() || handover.docstatus !== 1) return;
+		vehicle = handover.to_vehicle;
+		driver = handover.to_driver;
+	}
+	if (
+		((trip.vuna_current_vehicle || trip.vehicle) &&
+			(trip.vuna_current_vehicle || trip.vehicle) !== vehicle) ||
+		((trip.vuna_current_driver || trip.driver) &&
+			(trip.vuna_current_driver || trip.driver) !== driver)
+	)
+		return;
+	const execute = async (confirm_reopen = false) => {
 		if (!current() || frm._diversion_trip_action_busy) return;
 		if (frm.is_dirty())
 			return frappe.msgprint(__("Save your changes before assigning the trip."));
 		frm._diversion_trip_action_busy = true;
 		try {
-			await frappe.call({
-				method: `vuna_transport.services.execution.shipment_diversion_execution.${method}`,
-				args: { shipment_diversion: diversion_name },
+			const { message } = await frappe.call({
+				method: "vuna_transport.services.execution.shipment_diversion_execution.assign_diversion_to_trip",
+				args: { shipment_diversion: diversion_name, confirm_reopen },
 				type: "POST",
 				freeze: true,
 			});
 			if (!current()) return;
-			if (method === "resume_original_trip") {
-				await vuna_transport.diversion.add_trip_actions(frm);
-			} else {
-				frappe.set_route("Form", "Delivery Trip", trip.name);
+			if (message?.requires_confirmation) {
+				frappe.confirm(
+					__(
+						"Reopen the completed original trip and add this diversion? Vehicle and driver availability will be checked."
+					),
+					() => execute(true)
+				);
+				return;
 			}
+			frappe.set_route("Form", "Delivery Trip", message?.trip || trip.name);
 		} finally {
 			frm._diversion_trip_action_busy = false;
 		}
 	};
-	if (trip.status === "Completed" || trip.vuna_actual_completion) {
-		add_button(__("Resume Original Trip"), () =>
-			frappe.confirm(
-				__(
-					"Resume the original trip for these goods? Vehicle and driver availability will be checked."
-				),
-				() => execute("resume_original_trip")
-			)
-		);
-	} else {
-		add_button(__("Assign to Delivery Trip"), () => execute("add_diversion_to_trip"));
-	}
+	add_button(__("Add to Trip"), () => execute());
 };
