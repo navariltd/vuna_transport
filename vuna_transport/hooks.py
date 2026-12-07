@@ -29,7 +29,8 @@ add_to_apps_screen = [
 
 # include js, css files in header of desk.html
 # app_include_css = "/assets/vuna_transport/css/vuna_transport.css"
-# app_include_js = "/assets/vuna_transport/js/vuna_transport.js"
+app_include_js = ["/assets/vuna_transport/js/branding_fallback.js"]
+boot_session = "vuna_transport.branding.apply_branding_to_boot"
 app_include_icons = ["/assets/vuna_transport/icons/vuna-transport-icons.svg"]
 
 # include js, css files in header of web template

@@ -8,6 +8,10 @@ from frappe.model.document import Document
 
 class TransportSettings(Document):
 	def validate(self):
+		from vuna_transport.branding import validate_branding
+
+		validate_branding(self)
+
 		from vuna_transport.services.execution.vehicle_inventory_service import validate_default_warehouse
 
 		validate_default_warehouse(self)
@@ -72,4 +76,7 @@ class TransportSettings(Document):
 				frappe.throw(_("Only Sales Orders generate Delivery Orders."))
 
 	def on_update(self):
+		from vuna_transport.branding import invalidate_branding_cache
+
 		frappe.clear_cache(doctype="Transport Settings")
+		invalidate_branding_cache(self)
