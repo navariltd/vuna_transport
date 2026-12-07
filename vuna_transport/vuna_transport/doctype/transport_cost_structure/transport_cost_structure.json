@@ -47,6 +47,8 @@
   {
    "default": "0",
    "fieldname": "disabled",
+   "allow_on_submit": 1,
+   "description": "Stops new assignments and estimates without changing saved cost snapshots.",
    "fieldtype": "Check",
    "in_list_view": 1,
    "in_standard_filter": 1,
@@ -69,7 +71,7 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-09-17 03:09:48.506505",
+ "modified": "2026-12-05 15:59:10.679215",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Transport Cost Structure",

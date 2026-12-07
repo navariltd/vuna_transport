@@ -9,6 +9,7 @@
  "field_order": [
   "reason_name",
   "description",
+  "requires_redelivery_review",
   "disabled"
  ],
  "fields": [
@@ -28,6 +29,13 @@
   },
   {
    "default": "0",
+   "fieldname": "requires_redelivery_review",
+   "fieldtype": "Check",
+   "label": "Requires Review Before Redelivery",
+   "description": "Require a submitted Accepted Quality Inspection for affected goods before diversion to another customer."
+  },
+  {
+   "default": "0",
    "fieldname": "disabled",
    "fieldtype": "Check",
    "in_list_view": 1,
@@ -37,7 +45,7 @@
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
- "modified": "2026-09-07 12:00:00.000000",
+ "modified": "2026-12-04 00:50:03.241300",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Rejection Reason",

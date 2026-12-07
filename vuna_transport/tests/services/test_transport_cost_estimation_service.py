@@ -16,6 +16,13 @@ from vuna_transport.services.costing.transport_cost_estimation_service import (
 
 class TestTransportCostEstimationService(UnitTestCase):
 	def setUp(self):
+		# Component/profile tests supply their own structure fixtures; lifecycle
+		# eligibility is exercised separately against real and mocked masters.
+		self.enterContext(
+			patch(
+				"vuna_transport.services.costing.transport_cost_estimation_service.require_active_cost_structure"
+			)
+		)
 		self.vehicle = SimpleNamespace(
 			name="KDA 123A",
 			vuna_expected_fuel_efficiency=5,

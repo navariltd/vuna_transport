@@ -1,5 +1,21 @@
 frappe.ui.form.on("Stock Entry", {
+	setup(frm) {
+		for (const [field, warehouse] of [
+			["vuna_stock_vehicle", "s_warehouse"],
+			["to_vuna_stock_vehicle", "t_warehouse"],
+		]) {
+			if (!frm.fields_dict.items?.grid?.get_field(field)) continue;
+			frm.set_query(field, "items", (_doc, cdt, cdn) => ({
+				query: "vuna_transport.services.execution.vehicle_inventory_service.get_warehouse_vehicles",
+				filters: { warehouse: locals[cdt][cdn][warehouse] || "" },
+			}));
+		}
+	},
 	async refresh(frm) {
+		if (frm.doc.vuna_shipment_diversion)
+			frappe
+				.require("/assets/vuna_transport/js/shipment_diversion_trip_actions.js")
+				.then(() => vuna_transport.diversion.add_trip_actions(frm));
 		if (
 			frm.doc.docstatus === 1 &&
 			!frm.doc.add_to_transit &&

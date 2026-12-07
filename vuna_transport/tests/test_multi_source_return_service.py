@@ -134,6 +134,79 @@ class TestMultiSourceReturns(unittest.TestCase):
 		self.assertFalse(service.is_multi_source(Mock()))
 		self.assertTrue(service.is_multi_source(self.request))
 
+	def test_receipt_decisions_cap_each_generated_source_in_stock_units(self):
+		self.request.receipt_outcomes = [
+			Row(
+				return_request_item="RRI-1", received_qty=3, refused_qty=2, status="Recorded", resolution=None
+			)
+		]
+		with (
+			patch.object(
+				service,
+				"_sales_target",
+				return_value=Row(doctype="Delivery Note", name="RETURN-1", insert=Mock()),
+			) as target,
+			patch.object(service, "refresh_document_index"),
+			patch.object(service.returns, "recalculate_return_request"),
+		):
+			result = service.create_return_documents(self.request.name)
+		self.assertEqual(len(result), 1)
+		self.assertEqual(target.call_args.args[3], {"RRI-1": 3})
+
+	def test_all_declined_goods_can_resolve_without_fictitious_receipts(self):
+		self.request.receipt_outcomes = [
+			Row(
+				return_request_item=row.name,
+				received_qty=0,
+				refused_qty=row.requested_return_qty,
+				status="Recorded",
+				resolution="Return Declined",
+			)
+			for row in self.request.items
+		]
+		with (
+			patch(
+				"vuna_transport.services.execution.return_followup_service.source_commercial_complete",
+				return_value=True,
+			),
+			patch(
+				"vuna_transport.services.execution.return_followup_service.inspection_progress",
+				return_value={"complete": True, "disposed": True, "accepted": {}, "rejected": {}},
+			),
+		):
+			result = service.returns.get_return_request_state(self.request)
+		self.assertEqual(
+			(result["status"], result["returned_qty"], result["return_difference_qty"]), ("Resolved", 0, 0)
+		)
+
+	def test_partially_declined_returns_still_require_inspection_of_received_goods(self):
+		self.documents = [self.document(idx, -3) for idx in (1, 2, 3)]
+		self.request.receipt_outcomes = [
+			Row(
+				return_request_item=row.name,
+				received_qty=3,
+				refused_qty=2,
+				status="Recorded",
+				resolution="Return Declined",
+			)
+			for row in self.request.items
+		]
+		with (
+			patch(
+				"vuna_transport.services.execution.return_followup_service.source_commercial_complete",
+				return_value=True,
+			),
+			patch(
+				"vuna_transport.services.execution.return_followup_service.inspection_progress",
+				return_value={"complete": False, "disposed": False, "accepted": {}, "rejected": {}},
+			),
+		):
+			result = service.returns.get_return_request_state(self.request)
+		self.assertEqual(
+			(result["status"], result["returned_qty"], result["return_difference_qty"]),
+			("Awaiting Inspection", 9, 0),
+		)
+
 	def test_stock_units_from_separate_documents_use_each_return_uom(self):
 		self.documents = [self.document(1, -2), self.document(2, -3)]
 		self.request.items[1].uom, self.request.items[1].conversion_factor = "Carton", 12
@@ -431,5 +504,6 @@ class TestMultiSourceReturns(unittest.TestCase):
 
 	def test_creation_endpoint_requires_post(self):
 		self.assertEqual(
-			frappe.allowed_http_methods_for_whitelisted_func[service.create_return_documents], ["POST"]
+			tuple(frappe.allowed_http_methods_for_whitelisted_func[service.create_return_documents]),
+			("POST",),
 		)

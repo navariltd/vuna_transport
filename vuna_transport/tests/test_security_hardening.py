@@ -44,7 +44,7 @@ class TestSecurityHardening(unittest.TestCase):
 			returns.create_replacement_sales_order,
 		):
 			with self.subTest(function=function.__name__):
-				self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[function], ["POST"])
+				self.assertEqual(tuple(frappe.allowed_http_methods_for_whitelisted_func[function]), ("POST",))
 				self.assertNotIn(function, frappe.guest_methods)
 
 	def test_mobile_document_identifiers_reject_structured_values_but_payloads_keep_both_encodings(self):

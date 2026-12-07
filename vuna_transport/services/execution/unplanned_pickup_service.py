@@ -441,6 +441,7 @@ def create_depot_case(proof_name: str, source_warehouse: str, return_warehouse: 
 			"proof_of_delivery": proof.name,
 			"source_warehouse": source_warehouse,
 			"return_warehouse": return_warehouse,
+			"delivery_method": "Return Collection",
 			"return_source": "Manual",
 			"initiated_by": "Dispatcher",
 			"status": "Draft",

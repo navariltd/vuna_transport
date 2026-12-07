@@ -19,7 +19,7 @@ class TestDirectDispatchScan(unittest.TestCase):
 		self.framework.PermissionError = frappe.PermissionError
 		self.framework.ValidationError = frappe.ValidationError
 		self.framework.get_roles.return_value = ["Gate Officer"]
-		self.framework.get_single.return_value = frappe._dict(
+		self.framework.get_cached_doc.return_value = frappe._dict(
 			allowed_loaded_scan_roles=[frappe._dict(role="Loader")],
 			allowed_dispatched_scan_roles=[frappe._dict(role="Gate Officer")],
 		)
@@ -115,6 +115,17 @@ class TestDirectDispatchScan(unittest.TestCase):
 		result = service.scan_delivery_note_qr("token", "Loaded")
 		self.assertEqual((result["previous_status"], result["status"]), ("Ready for Loading", "Loaded"))
 
+	def test_duplicate_is_identified_without_creating_an_event_or_changing_stock_status(self):
+		for action, role in (("Loaded", "Loader"), ("Dispatched", "Gate Officer")):
+			with self.subTest(action=action):
+				self.framework.get_roles.return_value = [role]
+				self.doc.vuna_dispatch_status = action
+				with self.assertRaises(ValueError):
+					service.scan_delivery_note_qr("token", action)
+				self.assertIs(self.framework.throw.call_args.args[1], service.DeliveryNoteAlreadyScannedError)
+		self.event.insert.assert_not_called()
+		self.framework.db.set_value.assert_not_called()
+
 	def test_setting_is_opt_in_and_next_to_scan_permissions(self):
 		path = Path(__file__).parents[1] / "vuna_transport/doctype/transport_settings/transport_settings.json"
 		definition = json.loads(path.read_text())
@@ -126,3 +137,20 @@ class TestDirectDispatchScan(unittest.TestCase):
 		order = definition["field_order"]
 		self.assertLess(order.index("scan_permissions_section"), order.index(field["fieldname"]))
 		self.assertLess(order.index(field["fieldname"]), order.index("allowed_dispatched_scan_roles"))
+
+
+class TestScanDocumentLoading(unittest.TestCase):
+	def test_valid_signature_uses_locked_lazy_document_and_invalid_signature_never_loads(self):
+		with (
+			patch.object(service, "frappe") as framework,
+			patch.object(service, "_secret", return_value="test-secret"),
+		):
+			token = service.build_delivery_note_qr_token("DN-TEST")
+			service._resolve_qr_token(token)
+			framework.get_lazy_doc.assert_called_once_with("Delivery Note", "DN-TEST", for_update=True)
+			framework.get_doc.assert_not_called()
+			framework.get_lazy_doc.reset_mock()
+			framework.throw.side_effect = ValueError("invalid signature")
+			with self.assertRaises(ValueError):
+				service._resolve_qr_token(token.replace("DN-TEST", "DN-OTHER"))
+			framework.get_lazy_doc.assert_not_called()

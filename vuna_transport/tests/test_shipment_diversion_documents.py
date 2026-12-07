@@ -24,6 +24,9 @@ class TestDiversionDocuments(TestCase):
 		self.enterContext(patch.object(service, "_", side_effect=lambda message: message))
 		self.enterContext(patch.object(service, "require_document_permission"))
 		self.permission = self.enterContext(patch.object(service, "require_doctype_permission"))
+		self.reviews = self.enterContext(
+			patch.object(service, "redelivery_review_reasons", return_value={"SDI": ["Damaged"]})
+		)
 		self.planned = frappe._dict(
 			name="SDI",
 			item_code="Milk",
@@ -131,7 +134,7 @@ class TestDiversionDocuments(TestCase):
 			with self.assertRaisesRegex(ValueError, "vehicle warehouse"):
 				service.posted_return(self.doc)
 
-	def test_customer_quality_cannot_be_assumed_from_rejection_or_approval(self):
+	def test_flagged_rejection_requires_submitted_accepted_review(self):
 		self.framework.get_all.return_value = []
 		with self.assertRaisesRegex(ValueError, "Accepted Quality Inspection"):
 			service.check_customer_quality(self.doc, self.target)
@@ -140,6 +143,25 @@ class TestDiversionDocuments(TestCase):
 		self.framework.get_doc.return_value = qi
 		with self.assertRaises(ValueError):
 			service.check_customer_quality(self.doc, self.target)
+
+	def test_commercial_rejection_does_not_require_an_inspection(self):
+		self.reviews.return_value = {"SDI": []}
+		self.framework.get_all.return_value = []
+		service.check_customer_quality(self.doc, self.target)
+		# An existing rejected inspection is still a known quality concern.
+		self.framework.get_all.return_value = ["QI"]
+		self.framework.get_doc.return_value = frappe._dict(docstatus=1, status="Rejected", batch_no="B1")
+		with self.assertRaises(ValueError):
+			service.check_customer_quality(self.doc, self.target)
+
+	def test_review_is_required_only_for_selected_flagged_rows(self):
+		other = frappe._dict(self.planned, name="OTHER", item_code="Other", batch_no=None)
+		self.doc.items = [self.planned, other]
+		self.target.items.append(frappe._dict(self.row, vuna_diversion_item="OTHER", name="SR-OTHER"))
+		self.reviews.return_value = {"SDI": ["Damaged"], "OTHER": []}
+		self.framework.get_all.side_effect = [["QI"], []]
+		self.framework.get_doc.return_value = frappe._dict(docstatus=1, status="Accepted", batch_no="B1")
+		service.check_customer_quality(self.doc, self.target)
 
 	def test_followup_requires_fresh_quality_evidence_after_latest_rejection(self):
 		self.doc.previous_proof_of_delivery = "LAST-POD"
@@ -221,13 +243,25 @@ class TestDiversionDocuments(TestCase):
 			service.validate_diversion_document(target)
 
 	def test_customer_quality_cannot_be_removed_while_onward_note_exists(self):
-		self.framework.db.get_value.return_value = "SD"
+		self.framework.db.get_value.side_effect = ["SD", "SDI"]
 		self.framework.get_doc.return_value = self.doc
 		with patch.object(service, "existing_document", return_value=self.target):
 			with self.assertRaisesRegex(ValueError, "quality clearance"):
 				service.guard_diversion_quality_removal(
-					frappe._dict(reference_type="Delivery Note", reference_name="SR")
+					frappe._dict(
+						reference_type="Delivery Note", reference_name="SR", child_row_reference="SRI"
+					)
 				)
+
+	def test_optional_quality_inspection_is_not_a_required_delivery_clearance(self):
+		self.reviews.return_value = {"SDI": []}
+		self.framework.db.get_value.side_effect = ["SD", "SDI"]
+		self.framework.get_doc.return_value = self.doc
+		self.framework.get_all.return_value = []
+		with patch.object(service, "existing_document", return_value=self.target):
+			service.guard_diversion_quality_removal(
+				frappe._dict(reference_type="Delivery Note", reference_name="SR", child_row_reference="SRI")
+			)
 
 	def test_sales_order_uses_new_customer_and_preserves_requested_uom(self):
 		target = Document(items=[], run_method=MagicMock())

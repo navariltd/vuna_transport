@@ -11,6 +11,10 @@ class TransportSettings(Document):
 		from vuna_transport.branding import validate_branding
 
 		validate_branding(self)
+
+		from vuna_transport.services.execution.vehicle_inventory_service import validate_default_warehouse
+
+		validate_default_warehouse(self)
 		from vuna_transport.services.mobile.mobile_map_service import (
 			MOBILE_MAP_PROVIDERS,
 			get_mobile_map_configuration,

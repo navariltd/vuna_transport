@@ -26,6 +26,14 @@ def is_multi_source(request):
 	return isinstance(sources, list | tuple) and len(sources) > 1
 
 
+def uses_document_workflow(request):
+	"""Receipt decisions may require several physical receipts for one sales source."""
+	if request is None:
+		return False
+	outcomes = request.get("receipt_outcomes")
+	return is_multi_source(request) or (isinstance(outcomes, list | tuple) and bool(outcomes))
+
+
 def is_manual_depot_return(request):
 	return (
 		request.get("return_context") == "Depot"
@@ -35,7 +43,7 @@ def is_manual_depot_return(request):
 
 
 def require_single_source_workflow(request):
-	if is_multi_source(request):
+	if uses_document_workflow(request):
 		frappe.throw(_("Choose an individual source using Resolve a Source on this Return Request."))
 
 
@@ -98,6 +106,10 @@ def linked_documents(request, *, omit=None):
 	documents = []
 	if request.is_new():
 		return documents
+	if request.get("receipt_outcomes"):
+		from vuna_transport.services.execution.return_receipt_outcome_service import receipt_documents
+
+		return receipt_documents(request, exclude=omit)
 	for kind in ("Delivery Note", "Sales Invoice", "Stock Entry"):
 		for name in frappe.get_all(
 			kind,
@@ -160,10 +172,14 @@ def state(request):
 		stock_by_item[key] = flt(totals.get(key))
 		returned[key] = stock_by_item[key] / (flt(row.conversion_factor) or 1)
 	expected, received = sum(flt(row.requested_return_qty) for row in request.items), sum(returned.values())
+	from vuna_transport.services.execution.return_receipt_outcome_service import totals as receipt_totals
+
+	decisions = receipt_totals(request)
 	complete = bool(expected) and all(
 		flt(
 			returned[row.name if depot else row.get("delivery_note_item") or row.get("sales_invoice_item")]
-			- flt(row.requested_return_qty),
+			- flt(row.requested_return_qty)
+			+ decisions[row.name]["declined"],
 			row.precision("requested_return_qty"),
 		)
 		>= 0
@@ -264,7 +280,7 @@ def create_return_documents(return_request: str) -> list[dict]:
 	frappe.db.get_value("Return Request", request.name, "name", for_update=True)
 	request.reload()
 	if (
-		not (is_multi_source(request) or is_manual_depot_return(request))
+		not (uses_document_workflow(request) or is_manual_depot_return(request))
 		or request.docstatus != 1
 		or request.status in ("Closed", "Cancelled", "Resolved")
 	):
@@ -342,6 +358,15 @@ def create_return_documents(return_request: str) -> list[dict]:
 							- flt(posted.get(row.get(SOURCE_FIELDS[source.doctype]))),
 							0,
 						),
+					)
+			from vuna_transport.services.execution.return_receipt_outcome_service import receipt_stock_limit
+
+			for row in rows:
+				limit = receipt_stock_limit(request, row)
+				if limit is not None:
+					remaining[row.name] = min(
+						remaining[row.name],
+						max(limit - flt(posted.get(row.get(SOURCE_FIELDS[source.doctype]))), 0),
 					)
 			if not any(remaining.values()):
 				continue
@@ -516,6 +541,12 @@ def validate_target(doc, request):
 		return validate_commercial_document(doc, request)
 	require_document_permission(request, "read")
 	frappe.db.get_value("Return Request", request.name, "name", for_update=True)
+	if request.get("receipt_outcomes"):
+		# Reload under the same lock used by receipt decisions, avoiding stale allowances.
+		request.reload()
+		from vuna_transport.services.execution.return_receipt_outcome_service import validate_receipt_document
+
+		validate_receipt_document(doc, request)
 	if request.docstatus != 1 or request.company != doc.company:
 		frappe.throw(_("Return documents require a submitted same-company Return Request."))
 	if doc.doctype == "Stock Entry" and doc.get("outgoing_stock_entry"):
@@ -678,13 +709,13 @@ def validate_linked_document(doc, method=None):
 		and previous.get("vuna_return_request") != doc.get("vuna_return_request")
 	):
 		original_request = frappe.get_doc("Return Request", previous.vuna_return_request)
-		if is_multi_source(original_request) or is_manual_depot_return(original_request):
+		if uses_document_workflow(original_request) or is_manual_depot_return(original_request):
 			frappe.throw(_("The Return Request link cannot change on a saved return document."))
 	name = doc.get("vuna_return_request") or (previous.get("vuna_return_request") if previous else None)
 	if not name:
 		return
 	request = frappe.get_doc("Return Request", name)
-	if not is_multi_source(request) and not (
+	if not uses_document_workflow(request) and not (
 		doc.doctype == "Stock Entry"
 		and is_manual_depot_return(request)
 		and not doc.get("outgoing_stock_entry")
@@ -703,7 +734,7 @@ def sync_document(doc, method=None):
 	if not name:
 		return
 	request = frappe.get_doc("Return Request", name)
-	if is_multi_source(request) or is_manual_depot_return(request):
+	if uses_document_workflow(request) or is_manual_depot_return(request):
 		refresh_document_index(request, persist=True)
 		returns.recalculate_return_request(request.name)
 
@@ -727,7 +758,7 @@ def prepare_document_removal(doc, method=None):
 			},
 		)
 	request = frappe.get_doc("Return Request", name)
-	if not (is_multi_source(request) or is_manual_depot_return(request)):
+	if not (uses_document_workflow(request) or is_manual_depot_return(request)):
 		return
 	frappe.db.get_value("Return Request", name, "name", for_update=True)
 	field = (

@@ -9,6 +9,9 @@ frappe.ui.form.on("Transport Settings", {
 		setup_transport_branding_fields(frm);
 	},
 	setup(frm) {
+		frm.set_query("default_transit_warehouse", () => ({
+			filters: { is_group: 0, disabled: 0, warehouse_type: "Transit" },
+		}));
 		frm.set_query("default_return_warehouse", () => ({
 			filters: { is_group: 0, disabled: 0, warehouse_type: ["!=", "Transit"] },
 		}));

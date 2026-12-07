@@ -60,6 +60,7 @@ def posted_sales_quantities(item_names, exclude_load=None):
 
 def available_items(demand, exclude_load=None, lock_source=False, for_execution=False):
 	from vuna_transport.services.demand import delivery_order_service as sales
+	from vuna_transport.services.execution.shipment_diversion_order_service import pending_diversion_stock
 	from vuna_transport.services.planning.transport_load_service import get_committed_quantities
 
 	source = frappe.get_doc("Sales Order", demand.source_document, for_update=lock_source)
@@ -76,6 +77,7 @@ def available_items(demand, exclude_load=None, lock_source=False, for_execution=
 	):
 		frappe.throw(_("The source Sales Order is no longer open for transport planning."))
 	by_source = {row.name: row for row in source.items}
+	diverted = pending_diversion_stock(list(by_source))
 	keys = set()
 	committed = get_committed_quantities([row.name for row in demand.items], exclude_load)
 	posted = posted_sales_quantities([row.name for row in demand.items], exclude_load)
@@ -96,7 +98,7 @@ def available_items(demand, exclude_load=None, lock_source=False, for_execution=
 			frappe.throw(_("Sales Order UOM changed; review this Transport Demand before loading."))
 		keys.add(sales._get_group_key(source, original))
 		# A direct ERPNext delivery may have reduced outstanding source quantity.
-		live = sales._get_transport_quantity(original) * factor
+		live = max(sales._get_transport_quantity(original) * factor - flt(diverted.get(original.name)), 0)
 		if for_execution:
 			live += max(flt(all_posted.get(row.name)) - flt(posted.get(row.name)), 0)
 		pending = max(flt(committed.get(row.name)) - flt(posted.get(row.name)), 0)

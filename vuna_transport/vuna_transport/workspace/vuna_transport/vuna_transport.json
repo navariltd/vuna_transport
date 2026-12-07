@@ -312,7 +312,7 @@
   {
    "label": "Returns & Resolution",
    "type": "Card Break",
-   "link_count": 4
+   "link_count": 5
   },
   {
    "label": "Return Requests",
@@ -329,6 +329,12 @@
   {
    "label": "Shipment Diversions",
    "link_to": "Shipment Diversion",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "label": "Diversion Handovers",
+   "link_to": "Shipment Diversion Reallocation",
    "link_type": "DocType",
    "type": "Link"
   },
@@ -374,7 +380,7 @@
    "is_query_report": 1
   }
  ],
- "modified": "2026-11-16 13:59:27.518724",
+ "modified": "2026-12-05 14:37:31.957571",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Vuna Transport",
