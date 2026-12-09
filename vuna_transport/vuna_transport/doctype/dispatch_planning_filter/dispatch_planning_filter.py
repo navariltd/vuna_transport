@@ -21,6 +21,7 @@ ALLOWED_FILTER_KEYS = {
 	"customer",
 	"source_warehouse",
 	"transport_handling_profile",
+	"custom_customer_order_type",
 }
 
 
