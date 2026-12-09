@@ -135,9 +135,8 @@ def get_planning_demand(
 		"preferred_route",
 		"maximum_vehicle_category",
 		"transport_handling_profile",
-		"custom_customer_order_type",
 	):
-		if configured_filters.get(fieldname) and source.doctype() == "Transport Demand":
+		if configured_filters.get(fieldname):
 			filters[fieldname] = configured_filters[fieldname]
 	warehouse_options = {}
 	if source.doctype() == "Transport Demand" and source_warehouse:
@@ -606,7 +605,7 @@ def _delivery_date_filter(date_from=None, date_to=None):
 
 
 def _delivery_order_fields():
-	fields = [
+	return [
 		"name",
 		"company",
 		"customer",
@@ -636,9 +635,6 @@ def _delivery_order_fields():
 		"weight_uom",
 		"volume_uom",
 	]
-	if source.doctype() == "Transport Demand":
-		fields.append("custom_customer_order_type")
-	return fields
 
 
 def _get_order_metrics(
@@ -855,7 +851,6 @@ def _format_demand_row(order, metrics):
 		"cases": flt(metrics.get("cases")),
 		"crates": flt(metrics.get("crates")),
 		"transport_handling_profile": order.transport_handling_profile,
-		"custom_customer_order_type": getattr(order, "custom_customer_order_type", None),
 		"refrigeration_required": bool(order.refrigeration_required),
 		"tail_lift_required": bool(order.tail_lift_required),
 		"required_body_type": order.required_body_type,

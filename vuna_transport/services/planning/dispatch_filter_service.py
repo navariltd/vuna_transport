@@ -39,11 +39,6 @@ def _filter_definitions():
 		"customer": {"label": _("Customer"), "fieldtype": "Link", "options": "Customer"},
 		"source_warehouse": {"label": _("Source Warehouse"), "fieldtype": "Link", "options": "Warehouse"},
 		"transport_handling_profile": {"label": _("Transport Handling Profile"), "fieldtype": "Data"},
-		"custom_customer_order_type": {
-			"label": _("Customer Order Type"),
-			"fieldtype": "Link",
-			"options": "Customer Order Type",
-		},
 	}
 
 
@@ -78,8 +73,6 @@ def get_filter_definitions(company=None):
 	for row in rows:
 		definition = filter_definitions.get(row.field_key)
 		if not definition:
-			continue
-		if not frappe.get_meta(source.doctype()).has_field(row.field_key):
 			continue
 		definitions.append(
 			{

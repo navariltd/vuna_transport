@@ -112,7 +112,6 @@ def build_sales_legs(source, selected=None, *, preserved_source_items=()):
 			"destination_address": key[1],
 			"destination_warehouse": None,
 			"customer": source.customer,
-			"custom_customer_order_type": source.get("custom_customer_order_type"),
 			"required_date": key[0],
 			"transport_zone": key[3],
 			"source_address": origin.address,
@@ -219,15 +218,6 @@ def refresh_sales_demands(source):
 			continue
 		if demand.company != source.company:
 			frappe.throw(_("Customer demand company does not match its source Sales Order."))
-		if demand.get("custom_customer_order_type") != source.get("custom_customer_order_type"):
-			frappe.db.set_value(
-				"Transport Demand",
-				name,
-				"custom_customer_order_type",
-				source.get("custom_customer_order_type"),
-				update_modified=False,
-			)
-			demand.custom_customer_order_type = source.get("custom_customer_order_type")
 		if source.status in ("Closed", "Cancelled"):
 			if demand.docstatus == 1 and demand.status not in ("Delivered", "Cancelled"):
 				frappe.db.set_value("Transport Demand", name, "status", "Closed", update_modified=False)
