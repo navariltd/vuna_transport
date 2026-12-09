@@ -96,6 +96,40 @@ class TestMasterLifecycle(TestCase):
 		service.guard_warehouse_change(self.wh)
 		self.framework.get_all.assert_not_called()
 
+	def test_clearing_legacy_vehicle_is_allowed_with_stock_and_an_active_trip(self):
+		self.wh.previous = Document(**self.wh.__dict__, vehicle="Vehicle A")
+		self.wh.vehicle = None
+		self.framework.get_all.return_value = ["ACTIVE-TRIP"]
+		with patch(
+			"vuna_transport.services.execution.vehicle_inventory_service._has_stock", return_value=True
+		) as has_stock:
+			service.guard_warehouse_change(self.wh)
+			has_stock.assert_not_called()
+		self.framework.get_all.assert_not_called()
+
+	def test_reassigning_legacy_vehicle_still_blocks_stock_and_active_trips(self):
+		self.wh.previous = Document(**self.wh.__dict__, vehicle="Vehicle A")
+		self.wh.vehicle = "Vehicle B"
+		with patch(
+			"vuna_transport.services.execution.vehicle_inventory_service._has_stock", return_value=True
+		):
+			with self.assertRaisesRegex(ValueError, "Vehicle A"):
+				service.guard_warehouse_change(self.wh)
+		self.framework.get_all.return_value = ["ACTIVE-TRIP"]
+		with patch(
+			"vuna_transport.services.execution.vehicle_inventory_service._has_stock", return_value=False
+		):
+			with self.assertRaisesRegex(ValueError, "Delivery Trip ACTIVE-TRIP"):
+				service.guard_warehouse_change(self.wh)
+
+	def test_clearing_vehicle_does_not_bypass_warehouse_retirement_guards(self):
+		self.wh.previous = Document(**self.wh.__dict__, vehicle="Vehicle A")
+		self.wh.vehicle = None
+		self.wh.disabled = 1
+		self.framework.db.get_single_value.return_value = self.wh.name
+		with self.assertRaisesRegex(ValueError, "Transport Settings"):
+			service.guard_warehouse_change(self.wh)
+
 	def test_unused_empty_warehouse_is_not_artificially_locked(self):
 		service.guard_warehouse_removal(self.wh)
 		self.framework.throw.assert_not_called()

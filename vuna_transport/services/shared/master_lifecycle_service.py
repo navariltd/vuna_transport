@@ -35,7 +35,9 @@ def guard_warehouse_change(doc, method=None):
 	previous = doc.get_doc_before_save()
 	if not previous:
 		return
-	if previous.get("vehicle") and previous.get("vehicle") != doc.get("vehicle"):
+	# Clearing the legacy link is allowed; it does not move stock or retire the
+	# warehouse. Keep the stock/trip safeguards when assigning a different vehicle.
+	if previous.get("vehicle") and doc.get("vehicle") and previous.vehicle != doc.vehicle:
 		from vuna_transport.services.execution.vehicle_inventory_service import _has_stock
 
 		if _has_stock(doc.name):

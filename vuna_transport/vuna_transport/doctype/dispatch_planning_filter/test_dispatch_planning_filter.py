@@ -4,15 +4,15 @@
 import frappe
 from frappe.tests import UnitTestCase
 
-from vuna_transport.vuna_transport.doctype.dispatch_planning_filter.dispatch_planning_filter import (
-	ALLOWED_FILTER_KEYS,
-)
+from vuna_transport.services.planning.dispatch_filter_service import eligible_filter_fields
 
 
 class TestDispatchPlanningFilter(UnitTestCase):
-	def test_allowed_filter_keys_are_controlled(self):
-		self.assertIn("delivery_group", ALLOWED_FILTER_KEYS)
-		self.assertNotIn("__raw_sql__", ALLOWED_FILTER_KEYS)
+	def test_available_filter_fields_come_from_readable_metadata(self):
+		fields = eligible_filter_fields("Transport Demand")
+		self.assertEqual(fields["delivery_group"]["options"], "Delivery Group")
+		self.assertNotIn("company", fields)
+		self.assertNotIn("__raw_sql__", fields)
 
 	def test_duplicate_active_filter_is_rejected(self):
 		first = frappe.get_doc(

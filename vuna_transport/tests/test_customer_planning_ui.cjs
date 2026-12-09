@@ -374,6 +374,23 @@ test("settings-defined planning filters use the same compact controls", async ()
   assert.equal(controls[1].options.only_input, false);
 });
 
+test("configured filters preserve explicit zero and omit only unset values", () => {
+  const { result } = controller();
+  result.configured_filter_keys = new Set([
+    "custom_flag",
+    "custom_rating",
+    "custom_branch",
+  ]);
+  const values = result.get_configured_filter_values({
+    custom_flag: "0",
+    custom_rating: 0,
+    custom_branch: "",
+  });
+  assert.equal(values.custom_flag, "0");
+  assert.equal(values.custom_rating, 0);
+  assert.equal("custom_branch" in values, false);
+});
+
 function selectionController() {
   const { result } = controller();
   result.orders = [{ name: "TD-1" }];

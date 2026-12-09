@@ -37,6 +37,7 @@ from vuna_transport.services.planning.delivery_load_service import (
 )
 from vuna_transport.services.planning.dispatch_filter_service import (
 	as_filter_conditions,
+	configured_filter_conditions,
 	get_filter_definitions,
 	validate_additional_filters,
 	validate_configured_filters,
@@ -129,15 +130,7 @@ def get_planning_demand(
 		town,
 		constituency,
 	)
-	for fieldname in (
-		"delivery_group",
-		"transport_compatibility_group",
-		"preferred_route",
-		"maximum_vehicle_category",
-		"transport_handling_profile",
-	):
-		if configured_filters.get(fieldname):
-			filters[fieldname] = configured_filters[fieldname]
+	additional_filter_conditions += configured_filter_conditions(configured_filters)
 	warehouse_options = {}
 	if source.doctype() == "Transport Demand" and source_warehouse:
 		filters.pop("source_warehouse", None)

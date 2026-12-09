@@ -398,6 +398,7 @@ def get_transfer_planning_items(
 	date_from: str | None = None,
 	date_to: str | None = None,
 	start: int = 0,
+	planning_filters: dict | str | None = None,
 ) -> dict:
 	"""Bounded, permission-filtered transfer pool with live Stock UOM balances."""
 	require_doctype_permission("Transport Demand", "read")
@@ -407,6 +408,13 @@ def get_transfer_planning_items(
 	if date_from and date_to and getdate(date_from) > getdate(date_to):
 		frappe.throw(_("Required date range is invalid."))
 	filters = [["company", "=", company], ["docstatus", "=", 1], ["movement_type", "=", "Warehouse Transfer"]]
+	from vuna_transport.services.planning.dispatch_filter_service import (
+		configured_filter_conditions,
+		validate_configured_filters,
+	)
+
+	configured = validate_configured_filters(company, planning_filters, doctype="Transport Demand")
+	filters += configured_filter_conditions(configured, doctype="Transport Demand")
 	or_filters = (
 		[
 			["source_warehouse", "=", source_warehouse],

@@ -154,7 +154,19 @@ class TestSecurityHardening(unittest.TestCase):
 			self.assertIn("FOR UPDATE", query)
 
 	def test_filter_labels_are_translated_per_request_not_shared_between_sites(self):
+		meta = SimpleNamespace(
+			fields=[
+				frappe._dict(
+					fieldname="delivery_group",
+					label="Delivery Group",
+					fieldtype="Link",
+					options="Delivery Group",
+				)
+			],
+			get_permitted_fieldnames=lambda **kwargs: ["delivery_group"],
+		)
 		with (
+			patch.object(frappe, "get_meta", return_value=meta),
 			patch.object(
 				frappe, "get_list", return_value=[frappe._dict(name="group", field_key="delivery_group")]
 			),
@@ -162,6 +174,7 @@ class TestSecurityHardening(unittest.TestCase):
 		):
 			first = filters.get_filter_definitions()
 		with (
+			patch.object(frappe, "get_meta", return_value=meta),
 			patch.object(
 				frappe, "get_list", return_value=[frappe._dict(name="group", field_key="delivery_group")]
 			),
