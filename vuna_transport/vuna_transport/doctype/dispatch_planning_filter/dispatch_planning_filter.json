@@ -24,18 +24,17 @@
   },
   {
    "fieldname": "field_key",
-   "fieldtype": "Select",
+   "fieldtype": "Autocomplete",
    "in_list_view": 1,
    "label": "Filter Field",
-   "options": "delivery_group\ntransport_compatibility_group\npreferred_route\nmaximum_vehicle_category\ndelivery_address\nterritory\ncounty\nconstituency\ntown\ntransport_zone\ndelivery_method\npriority\ncustomer\nsource_warehouse\ntransport_handling_profile",
    "reqd": 1
   },
   {
+   "description": "Leave blank to use the field label from DocType metadata.",
    "fieldname": "filter_label",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Displayed Label",
-   "reqd": 1
+   "label": "Displayed Label"
   },
   {
    "default": "10",
@@ -58,7 +57,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-15 15:22:36.208815",
+ "modified": "2026-12-09 20:36:56.565480",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Dispatch Planning Filter",
