@@ -16,7 +16,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Vehicles",
-   "link_count": 4,
+   "link_count": 5,
    "onboard": 0,
    "type": "Card Break"
   },
@@ -36,6 +36,16 @@
    "label": "Driver",
    "link_count": 0,
    "link_to": "Driver",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Crew Members",
+   "link_count": 0,
+   "link_to": "Transport Crew Member",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"

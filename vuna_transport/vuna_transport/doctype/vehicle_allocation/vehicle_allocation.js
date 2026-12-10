@@ -12,6 +12,22 @@ frappe.ui.form.on("Vehicle Allocation", {
 		}
 	},
 	setup(frm) {
+		frm.add_fetch(
+			"crew_member",
+			"crew_member_name",
+			"crew_member_name",
+			"Transport Crew Assignment"
+		);
+		frm.add_fetch("crew_member", "phone_number", "phone_number", "Transport Crew Assignment");
+		frm.set_query("crew_member", "crew", () => ({
+			filters: {
+				disabled: 0,
+				name: [
+					"not in",
+					(frm.doc.crew || []).map((row) => row.crew_member).filter(Boolean),
+				],
+			},
+		}));
 		frm.set_query("cost_structure", () => ({
 			filters: {
 				docstatus: 1,

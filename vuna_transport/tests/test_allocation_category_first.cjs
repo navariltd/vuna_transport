@@ -50,6 +50,7 @@ function fixture(category = null) {
     context
   );
   const frm = {
+    add_fetch() {},
     doc: {
       docstatus: 0,
       company: "Company",
@@ -101,6 +102,15 @@ test("vehicles can be selected without first choosing a category", () => {
   assert.equal(query.filters.company, "Company");
   assert.equal(query.filters.required_vehicle_category, null);
   assert.equal(state.messages.length, 0);
+});
+
+test("casual crew choices exclude disabled and already selected people", () => {
+  const state = fixture();
+  state.frm.doc.crew = [{ crew_member: "TCM-1" }, { crew_member: "TCM-2" }];
+  const query = state.queries.crew_member();
+  assert.equal(query.filters.disabled, 0);
+  assert.equal(query.filters.name[0], "not in");
+  assert.deepEqual(Array.from(query.filters.name[1]), ["TCM-1", "TCM-2"]);
 });
 
 test("vehicle searches include every selected load for capability checks", () => {
