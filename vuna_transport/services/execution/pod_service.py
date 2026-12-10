@@ -31,6 +31,8 @@ def create_proof_of_delivery(delivery_trip: str, delivery_stop: str):
 		frappe.throw(_("The selected Delivery Stop does not belong to this Delivery Trip."))
 	if not stop.delivery_note:
 		frappe.throw(_("The Delivery Stop must reference a Delivery Note."))
+	if stop.get("vuna_hub_handover"):
+		frappe.throw(_("These goods were handed over at a hub. Create the POD from the onward trip."))
 
 	delivery_note = frappe.get_doc("Delivery Note", stop.delivery_note)
 	if delivery_note.docstatus != 1:
@@ -189,6 +191,10 @@ def update_delivery_stop_from_pod(pod, status):
 	elif trip.vuna_actual_start and trip.status == "Scheduled":
 		trip.db_set("status", "In Transit", update_modified=False)
 	recompute_delivery_load_completion(pod.delivery_load, pod.delivery_trip)
+	if isinstance(trip.get("vuna_transport_handover"), str) and trip.vuna_transport_handover:
+		from vuna_transport.services.execution.transport_handover_service import reconcile_onward_proof
+
+		reconcile_onward_proof(pod)
 	if pod.delivery_order:
 		recompute_delivery_order_status(pod.delivery_order)
 	from vuna_transport.services.execution.customer_reference_service import recompute_pod_demands
@@ -221,8 +227,17 @@ def reset_delivery_stop_from_pod(pod):
 		force=any(
 			getattr(row, "transport_demand_item", None) and not getattr(row, "delivery_order_item", None)
 			for row in pod.items
-		),
+		)
+		or bool(trip.get("vuna_transport_handover")),
 	)
+	if isinstance(trip.get("vuna_transport_handover"), str) and trip.vuna_transport_handover:
+		from vuna_transport.services.execution.handover_allocation_service import note_load_names
+
+		for name in note_load_names([pod.delivery_note]):
+			if name != pod.delivery_load:
+				set_delivery_load_status(
+					name, "Dispatched", _("Onward Proof of Delivery cancelled."), force=True
+				)
 	if pod.delivery_order:
 		recompute_delivery_order_status(pod.delivery_order)
 	from vuna_transport.services.execution.customer_reference_service import recompute_pod_demands
@@ -232,6 +247,12 @@ def reset_delivery_stop_from_pod(pod):
 
 def prepare_pod_cancellation(pod):
 	"""Allow a POD correction without requiring its parent trip to be cancelled first."""
+	if getattr(pod, "delivery_trip", None) and frappe.db.get_value(
+		"Delivery Trip", pod.delivery_trip, "vuna_hub_handover"
+	):
+		frappe.throw(
+			_("Cancel the hub handover before changing an earlier customer POD from its incoming trip.")
+		)
 	# An active return case depends on this POD as its source evidence. Keep that
 	# case intact and require it to be cancelled before the source POD changes.
 	if frappe.db.table_exists("Return Request"):
@@ -361,6 +382,10 @@ def recompute_delivery_load_completion(delivery_load, delivery_trip=None):
 	blocked after the delivery event has been recorded.
 	"""
 	if not delivery_load or not frappe.db.exists("Transport Load", delivery_load):
+		return
+	from vuna_transport.services.execution.transport_handover_service import recompute_hub_load
+
+	if recompute_hub_load(delivery_load):
 		return
 	trip_name = delivery_trip or frappe.db.get_value(
 		"Delivery Stop",

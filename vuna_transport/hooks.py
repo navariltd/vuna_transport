@@ -223,6 +223,7 @@ doc_events = {
 			"vuna_transport.services.execution.vehicle_inventory_service.validate_stock_document",
 		],
 		"before_cancel": [
+			"vuna_transport.services.execution.transport_handover_service.guard_note_removal",
 			"vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",
 			"vuna_transport.services.execution.shipment_diversion_documents.prepare_document_removal",
 			"vuna_transport.services.execution.return_service.prepare_sales_return_cancellation",
@@ -367,13 +368,16 @@ doc_events = {
 		"on_update": "vuna_transport.services.execution.multi_source_return_service.sync_document",
 	},
 	"Delivery Trip": {
+		"before_update_after_submit": "vuna_transport.services.execution.transport_handover_service.validate_trip_custody",
 		"before_cancel": [
+			"vuna_transport.services.execution.transport_handover_service.guard_trip_removal",
 			"vuna_transport.services.execution.shipment_diversion_execution.guard_execution_removal",
 			"vuna_transport.services.execution.direct_supplier_pickup_service.guard_trip_cancellation",
 			"vuna_transport.services.execution.transfer_execution_service.guard_trip_stock_cancellation",
 			"vuna_transport.services.execution.lineage_service.prepare_delivery_trip_cancellation",
 		],
 		"validate": [
+			"vuna_transport.services.execution.transport_handover_service.validate_trip_custody",
 			"vuna_transport.services.fleet.crew_service.validate_trip_crew",
 			"vuna_transport.services.execution.lineage_service.validate_delivery_trip",
 			"vuna_transport.services.routing.trip_route_estimate_service.validate_trip_estimate",
@@ -386,6 +390,7 @@ doc_events = {
 			"vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
 		],
 		"on_submit": [
+			"vuna_transport.services.execution.handover_allocation_service.sync_trip",
 			"vuna_transport.services.execution.trip_task_service.sync_task_plan",
 			"vuna_transport.services.execution.trip_task_service.sync_task_execution",
 			"vuna_transport.services.execution.lineage_service.submit_delivery_trip",
@@ -394,12 +399,14 @@ doc_events = {
 			"vuna_transport.services.mobile.mobile_notification_service.notify_delivery_trip",
 		],
 		"on_update_after_submit": [
+			"vuna_transport.services.execution.handover_allocation_service.sync_trip",
 			"vuna_transport.services.execution.trip_task_service.sync_task_execution",
 			"vuna_transport.services.mobile.mobile_trip_execution_service.synchronize_mobile_trip_execution_status",
 			"vuna_transport.services.fleet.vehicle_allocation_service.sync_allocation_execution_status_for_delivery_trip",
 			"vuna_transport.services.mobile.mobile_notification_service.notify_delivery_trip",
 		],
 		"on_cancel": [
+			"vuna_transport.services.execution.handover_allocation_service.sync_trip",
 			"vuna_transport.services.execution.trip_task_service.cancel_tasks",
 			"vuna_transport.services.execution.lineage_service.cancel_delivery_trip",
 			"vuna_transport.services.execution.lineage_service.unlink_delivery_trip",
@@ -594,6 +601,7 @@ before_tests = "vuna_transport.setup.utils.before_tests"
 # 	"Task": "vuna_transport.custom.task.CustomTaskMixin"
 # }
 extend_doctype_class = {
+	"Delivery Trip": ["vuna_transport.overrides.delivery_trip.HubHandoverTripMixin"],
 	"Inventory Dimension": ["vuna_transport.overrides.inventory_dimension.TransportVehicleDimensionMixin"],
 	"Quality Inspection": ["vuna_transport.overrides.quality_inspection.ReturnQualityInspectionMixin"],
 }

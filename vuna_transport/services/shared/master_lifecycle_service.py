@@ -92,6 +92,7 @@ def guard_warehouse_removal(doc, method=None):
 		):
 			_blocked(doc.name, "Delivery Trip", names[0])
 	for kind, fields, closed in (
+		("Transport Handover", ("hub_warehouse",), ("Redispatched", "Cancelled")),
 		("Transport Load", ("source_warehouse",), ("Completed", "Completed with Exceptions", "Cancelled")),
 		(
 			"Transport Demand",

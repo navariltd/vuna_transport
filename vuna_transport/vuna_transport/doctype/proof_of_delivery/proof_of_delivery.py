@@ -46,6 +46,9 @@ class ProofofDelivery(Document):
 			frappe.throw(_("Transfer and pickup PODs require an authoritative transport task."))
 		self.proof_type, self.direction = "Customer Delivery", "Delivery"
 		self.populate_stop_details()
+		from vuna_transport.services.execution.transport_handover_service import validate_pod_custody
+
+		validate_pod_custody(self)
 		self.validate_unique_active_pod()
 		self.populate_item_details()
 		validate_pod_items(self.items, self.rejection_reasons)

@@ -180,6 +180,16 @@ def validate_delivery_note_item_allocations(
 
 
 def validate_delivery_trip(doc, method=None):
+	if isinstance(getattr(doc, "vuna_transport_handover", None), str) and doc.vuna_transport_handover:
+		from vuna_transport.services.execution.handover_allocation_service import validate_trip
+
+		return validate_trip(doc)
+	if isinstance(getattr(doc, "vuna_hub_handover", None), str) and doc.vuna_hub_handover:
+		if not frappe.db.exists(
+			"Transport Handover", {"name": doc.vuna_hub_handover, "incoming_trip": doc.name, "docstatus": 1}
+		):
+			frappe.throw(_("The incoming trip must reference its submitted hub receipt."))
+		return
 	loads = get_delivery_trip_loads(doc, lock=True)
 	if not loads:
 		return
@@ -341,6 +351,13 @@ def get_delivery_trip_load_names(doc):
 	)
 	if allocation_name and frappe.db.exists("Vehicle Allocation", allocation_name):
 		allocation = frappe.get_doc("Vehicle Allocation", allocation_name)
+		if isinstance(getattr(allocation, "transport_handover", None), str) and allocation.transport_handover:
+			from vuna_transport.services.execution.handover_allocation_service import (
+				note_load_names,
+				selected_notes,
+			)
+
+			stop_names.extend(note_load_names(selected_notes(allocation)))
 		names = get_allocation_load_names(allocation)
 		if names:
 			stop_names.extend(names)
@@ -369,6 +386,10 @@ def get_delivery_notes_for_loads(load_names, *, docstatus=None):
 
 
 def get_delivery_trip_loads(doc, *, lock=False):
+	if isinstance(getattr(doc, "vuna_transport_handover", None), str) and doc.vuna_transport_handover:
+		from vuna_transport.services.execution.handover_allocation_service import cargo_loads
+
+		return cargo_loads(frappe.get_doc("Vehicle Allocation", doc.vuna_vehicle_allocation))
 	return [
 		get_locked_delivery_load(name) if lock else frappe.get_doc("Transport Load", name)
 		for name in get_delivery_trip_load_names(doc)
@@ -488,6 +509,8 @@ def _row_value(row, fieldname, default=None):
 
 
 def link_delivery_trip(doc, method=None):
+	if getattr(doc, "vuna_transport_handover", None):
+		return
 	if not get_delivery_trip_load_names(doc):
 		return
 	for load_name in get_delivery_trip_load_names(doc):
@@ -501,6 +524,8 @@ def link_delivery_trip(doc, method=None):
 
 
 def submit_delivery_trip(doc, method=None):
+	if getattr(doc, "vuna_transport_handover", None):
+		return
 	if get_delivery_trip_load_names(doc):
 		for load_name in get_delivery_trip_load_names(doc):
 			set_delivery_load_status(
@@ -512,6 +537,8 @@ def submit_delivery_trip(doc, method=None):
 
 
 def cancel_delivery_trip(doc, method=None):
+	if getattr(doc, "vuna_transport_handover", None):
+		return
 	if get_delivery_trip_load_names(doc):
 		for load_name in get_delivery_trip_load_names(doc):
 			# Cancelling a route is not a reversal of pre-trip stock movement.
@@ -551,6 +578,8 @@ def prepare_delivery_trip_cancellation(doc, method=None):
 
 
 def unlink_delivery_trip(doc, method=None):
+	if getattr(doc, "vuna_transport_handover", None):
+		return
 	if not get_delivery_trip_load_names(doc):
 		return
 	for load_name in get_delivery_trip_load_names(doc):

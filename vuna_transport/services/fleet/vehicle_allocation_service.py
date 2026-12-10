@@ -98,6 +98,10 @@ def get_allocation_load_names(allocation):
 
 def get_allocation_loads(allocation, *, lock=False):
 	"""Return selected Transport Loads, optionally locking each for an operation."""
+	if isinstance(getattr(allocation, "transport_handover", None), str) and allocation.transport_handover:
+		from vuna_transport.services.execution.handover_allocation_service import cargo_loads
+
+		return cargo_loads(allocation)
 	child_names = [
 		row.delivery_load
 		for row in (getattr(allocation, "delivery_loads", None) or [])
@@ -128,6 +132,22 @@ def validate_allocation_load_set(load_names, vehicle_category=None):
 
 
 def allocation_includes_load(allocation, delivery_load):
+	if isinstance(getattr(allocation, "transport_handover", None), str) and allocation.transport_handover:
+		from vuna_transport.services.execution.handover_allocation_service import selected_notes
+
+		names = selected_notes(allocation)
+		if frappe.db.exists("Delivery Note", {"name": ["in", names], "vuna_delivery_load": delivery_load}):
+			return True
+		item, load_item = frappe.qb.DocType("Delivery Note Item"), frappe.qb.DocType("Transport Load Item")
+		return bool(
+			frappe.qb.from_(item)
+			.join(load_item)
+			.on(item.vuna_delivery_load_order == load_item.name)
+			.select(item.name)
+			.where(item.parent.isin(names) & (load_item.parent == delivery_load))
+			.limit(1)
+			.run()
+		)
 	return delivery_load in set(get_allocation_load_names(allocation))
 
 
@@ -178,6 +198,10 @@ def make_replacement_allocation_from_load(source_name: str):
 def make_delivery_trip_from_allocation(source_name: str):
 	"""Return a prepared, unsaved Delivery Trip for all loads in an allocation."""
 	allocation = frappe.get_doc("Vehicle Allocation", source_name)
+	if allocation.get("transport_handover"):
+		from vuna_transport.services.execution.handover_allocation_service import make_trip
+
+		return make_trip(allocation)
 	require_document_permission(allocation, "read")
 	if allocation.docstatus != 1:
 		frappe.throw(_("Submit the Vehicle Allocation before creating a Delivery Trip."))
@@ -193,6 +217,12 @@ def make_delivery_trip_from_allocation(source_name: str):
 @frappe.whitelist()
 def make_replacement_allocation_from_trip(source_name: str):
 	trip = frappe.get_doc("Delivery Trip", source_name)
+	if trip.get("vuna_transport_handover"):
+		frappe.throw(
+			_(
+				"For an onward hub trip, cancel the unstarted trip and its allocation, then allocate its notes again."
+			)
+		)
 	require_document_permission(trip, "read")
 	from vuna_transport.services.execution.lineage_service import get_delivery_trip_load_names
 
@@ -260,6 +290,12 @@ def _make_replacement_allocation(delivery_load):
 
 
 def validate_allocation(allocation):
+	if isinstance(getattr(allocation, "transport_handover", None), str) and allocation.transport_handover:
+		from vuna_transport.services.execution.handover_allocation_service import (
+			validate_allocation as validate_handover,
+		)
+
+		return validate_handover(allocation)
 	loads = get_allocation_loads(allocation, lock=True)
 	_prepare_allocation_load_rows(allocation, loads)
 	load = loads[0]
@@ -629,6 +665,24 @@ def get_allocation_delivery_note_status(allocation_name: str):
 
 def _get_allocation_execution_state(allocation):
 	"""Return authoritative execution details for one allocation without permission checks."""
+	if isinstance(getattr(allocation, "transport_handover", None), str) and allocation.transport_handover:
+		from vuna_transport.services.execution.handover_allocation_service import (
+			selected_notes,
+			trip_for_allocation,
+		)
+
+		trip = trip_for_allocation(allocation)
+		return {
+			"transfer_stock": [],
+			"task_based": False,
+			"active_delivery_trip": trip.name if trip else None,
+			"ready_for_delivery_trip": not trip,
+			"draft_delivery_notes": [],
+			"submitted_delivery_notes": selected_notes(allocation),
+			"execution_status": _get_allocation_execution_status(allocation, [{"ready": True}], trip)
+			if trip and trip.docstatus == 1
+			else "Allocated",
+		}
 	active_delivery_trip = frappe.db.get_value(
 		"Delivery Trip",
 		{"vuna_current_vehicle_allocation": allocation.name, "docstatus": ["!=", 2]},
@@ -817,6 +871,12 @@ def _validate_driver_is_available(allocation, loads):
 
 
 def activate_allocation(allocation):
+	if allocation.get("transport_handover"):
+		from vuna_transport.services.execution.transport_handover_service import lock_receipt, sync_status
+
+		lock_receipt(allocation.transport_handover)
+		sync_status(allocation.transport_handover)
+		return
 	loads = get_allocation_loads(allocation, lock=True)
 	previous_names = {load.active_vehicle_allocation for load in loads if load.active_vehicle_allocation}
 	if len(previous_names) > 1:
@@ -877,12 +937,19 @@ def activate_allocation(allocation):
 
 def prepare_allocation_cancellation(allocation):
 	"""Detach the active allocation before Frappe checks linked-document cancellation."""
+	if isinstance(getattr(allocation, "transport_handover", None), str) and allocation.transport_handover:
+		return
 	for load in get_allocation_loads(allocation, lock=True):
 		if load.active_vehicle_allocation == allocation.name:
 			load.db_set("active_vehicle_allocation", None, update_modified=True)
 
 
 def restore_previous_allocation(allocation, active_link_cleared=False):
+	if allocation.get("transport_handover"):
+		from vuna_transport.services.execution.transport_handover_service import sync_status
+
+		sync_status(allocation.transport_handover)
+		return
 	loads = get_allocation_loads(allocation, lock=True)
 	if not active_link_cleared and any(load.active_vehicle_allocation != allocation.name for load in loads):
 		return
@@ -919,6 +986,10 @@ def restore_previous_allocation(allocation, active_link_cleared=False):
 
 def validate_allocation_cancellation(allocation):
 	"""Protect submitted history and prevent restoring a failed vehicle in transit."""
+	if allocation.get("transport_handover"):
+		from vuna_transport.services.execution.handover_allocation_service import validate_cancellation
+
+		return validate_cancellation(allocation)
 	if allocation.replaced_by:
 		frappe.throw(
 			_("Vehicle Allocation {0} is historical and was replaced by {1}; it cannot be cancelled.").format(

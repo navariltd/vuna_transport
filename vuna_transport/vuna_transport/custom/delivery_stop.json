@@ -648,7 +648,7 @@
    "name": "Delivery Stop-vuna_delivery_status",
    "no_copy": 0,
    "non_negative": 0,
-   "options": "Pending\nAccepted\nPartially Delivered\nRejected\nFailed",
+   "options": "Pending\nAccepted\nPartially Delivered\nRejected\nFailed\nHanded Over",
    "owner": "Administrator",
    "permlevel": 0,
    "placeholder": null,
@@ -749,6 +749,23 @@
    "read_only": 1,
    "no_copy": 1,
    "name": "Delivery Stop-vuna_transport_demand"
+  },
+  {
+   "fieldname": "vuna_hub_handover",
+   "label": "Hub Receipt",
+   "fieldtype": "Link",
+   "options": "Transport Handover",
+   "insert_after": "vuna_proof_of_delivery",
+   "allow_on_submit": 1,
+   "dt": "Delivery Stop",
+   "read_only": 1,
+   "no_copy": 1,
+   "module": "Vuna Transport",
+   "name": "Delivery Stop-vuna_hub_handover",
+   "creation": "2026-12-10 15:21:52.135403",
+   "modified": "2026-12-10 15:21:52.135403",
+   "owner": "Administrator",
+   "modified_by": "Administrator"
   }
  ],
  "custom_perms": [],

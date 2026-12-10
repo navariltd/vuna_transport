@@ -73,11 +73,17 @@
   {
    "label": "Execution",
    "type": "Card Break",
-   "link_count": 4
+   "link_count": 5
   },
   {
    "label": "Delivery Trip",
    "link_to": "Delivery Trip",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "label": "Transport Handovers",
+   "link_to": "Transport Handover",
    "link_type": "DocType",
    "type": "Link"
   },
@@ -275,7 +281,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-05 14:37:31.957571",
+ "modified": "2026-12-10 15:21:52.135403",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Dispatch Operations",

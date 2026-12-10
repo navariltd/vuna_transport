@@ -76,6 +76,31 @@ frappe.ui.form.on("Delivery Trip", {
 	},
 
 	refresh(frm) {
+		if (
+			frm.doc.docstatus === 1 &&
+			frm.doc.vuna_actual_start &&
+			!frm.doc.vuna_actual_completion &&
+			!frm.doc.vuna_task_based &&
+			!frm.doc.vuna_hub_handover &&
+			frappe.model.can_create("Transport Handover") &&
+			(frm.doc.delivery_stops || []).some(
+				(stop) => stop.delivery_note && stop.vuna_delivery_load && !stop.visited
+			)
+		) {
+			frm.add_custom_button(
+				__("Transport Handover"),
+				async () => {
+					const { message } = await frappe.call({
+						method: "vuna_transport.services.execution.transport_handover_service.make_handover",
+						args: { delivery_trip: frm.doc.name },
+						freeze: true,
+					});
+					const doc = frappe.model.sync(message)[0];
+					frappe.set_route("Form", doc.doctype, doc.name);
+				},
+				__("Create")
+			);
+		}
 		render_trip_route_costs(frm);
 		if (frm.perm?.some((p) => p.write) && !frm.is_new() && frm.doc.docstatus !== 2)
 			frappe
@@ -129,6 +154,7 @@ frappe.ui.form.on("Delivery Trip", {
 				...(frm.ignore_doctypes_on_cancel_all || []),
 				"Vehicle Allocation",
 				"Transport Load",
+				"Transport Handover",
 				"Transport Trip Task",
 				"Delivery Note",
 				// ERPNext cancels bundles with their stock voucher, not before it.
@@ -171,6 +197,7 @@ frappe.ui.form.on("Delivery Trip", {
 			frm.remove_custom_button(__("Delivery Note"), __("Get stops from"));
 		if (
 			loads.length &&
+			!frm.doc.vuna_transport_handover &&
 			frm.doc.docstatus < 2 &&
 			!["Completed", "Cancelled"].includes(frm.doc.status) &&
 			(frm.doc.vuna_current_vehicle_allocation || frm.doc.vuna_vehicle_allocation)
@@ -202,7 +229,8 @@ frappe.ui.form.on("Delivery Trip", {
 				__("Create")
 			);
 			const pending_stops = (frm.doc.delivery_stops || []).filter(
-				(stop) => stop.delivery_note && !stop.vuna_proof_of_delivery
+				(stop) =>
+					stop.delivery_note && !stop.vuna_proof_of_delivery && !stop.vuna_hub_handover
 			);
 			if (pending_stops.length) {
 				frm.add_custom_button(

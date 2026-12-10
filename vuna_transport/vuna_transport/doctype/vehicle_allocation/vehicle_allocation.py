@@ -28,7 +28,8 @@ class VehicleAllocation(Document):
 		from vuna_transport.services.fleet.allocation_cargo_service import collect_load_items
 		from vuna_transport.services.fleet.vehicle_allocation_service import get_allocation_loads
 
-		self.set("loaded_items", collect_load_items(get_allocation_loads(self)))
+		if not self.get("transport_handover"):
+			self.set("loaded_items", collect_load_items(get_allocation_loads(self)))
 		from vuna_transport.services.fleet.vehicle_incident_service import (
 			validate_replacement_allocation_incident,
 		)
@@ -69,6 +70,8 @@ class VehicleAllocation(Document):
 	@frappe.whitelist()
 	def create_delivery_notes(self):
 		self.check_permission("write")
+		if self.get("transport_handover"):
+			frappe.throw(_("Hub allocations reuse submitted Delivery Notes; do not create new ones."))
 		if self.docstatus != 1:
 			frappe.throw(_("Submit the Vehicle Allocation before creating Delivery Notes."))
 
@@ -81,6 +84,10 @@ class VehicleAllocation(Document):
 	@frappe.whitelist()
 	def create_delivery_trip(self):
 		self.check_permission("write")
+		if self.get("transport_handover"):
+			from vuna_transport.services.execution.handover_allocation_service import make_trip
+
+			return make_trip(self)
 		if self.docstatus != 1:
 			frappe.throw(_("Submit the Vehicle Allocation before creating a Delivery Trip."))
 
@@ -98,6 +105,18 @@ def snapshot_transport_cost(allocation):
 	if not frappe.db.get_single_value("Transport Settings", "enable_transport_costing"):
 		return
 	load_names = get_allocation_load_names(allocation)
+	if allocation.get("transport_handover"):
+		from vuna_transport.services.execution.handover_allocation_service import cargo_loads
+
+		load_names = cargo_loads(allocation)
+		if not allocation.get("route_stops"):
+			from vuna_transport.services.routing.allocation_route_service import clear_route_costs
+
+			clear_route_costs(allocation)
+			allocation.cost_warnings = _(
+				"Preview and apply the route from the receiving hub before estimating onward costs."
+			)
+			return
 	if not allocation.vehicle or not load_names:
 		return
 	if allocation.get("route_stops"):

@@ -19,6 +19,7 @@ def execute(filters=None):
 		.on((stop.parent == trip.name) & (stop.parenttype == "Delivery Trip"))
 		.select(*fields, Count(stop.name).as_("pending_stops"))
 		.where((trip.docstatus == 1) & stop.vuna_proof_of_delivery.isnull() & stop.delivery_note.notnull())
+		.where(stop.vuna_hub_handover.isnull() | (stop.vuna_hub_handover == ""))
 		.groupby(*fields, trip.creation)
 		.orderby(trip.creation)
 		.limit(500)
