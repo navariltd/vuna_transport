@@ -12,6 +12,19 @@ frappe.ui.form.on("Vehicle Allocation", {
 		}
 	},
 	setup(frm) {
+		frm.set_query("delivery_note", "handover_notes", () => ({
+			filters: {
+				name: [
+					"in",
+					(frm._available_hub_notes || []).filter(
+						(name) =>
+							!(frm.doc.handover_notes || []).some(
+								(row) => row.delivery_note === name
+							)
+					),
+				],
+			},
+		}));
 		frm.add_fetch(
 			"crew_member",
 			"crew_member_name",
@@ -50,6 +63,12 @@ frappe.ui.form.on("Vehicle Allocation", {
 			};
 		});
 		frm.set_query("vehicle", () => {
+			if (frm.doc.transport_handover)
+				return {
+					filters: {
+						vuna_vehicle_category: frm.doc.required_vehicle_category || ["is", "set"],
+					},
+				};
 			return {
 				query: "vuna_transport.api.get_vehicles_for_allocation",
 				filters: {
@@ -61,24 +80,59 @@ frappe.ui.form.on("Vehicle Allocation", {
 				},
 			};
 		});
-		frm.set_query("driver", () => ({
-			query: "vuna_transport.api.get_drivers_for_allocation",
-			filters: {
-				company: frm.doc.company,
-				delivery_loads: (frm.doc.delivery_loads || [])
-					.map((row) => row.delivery_load)
-					.filter(Boolean),
-			},
-		}));
+		frm.set_query("driver", () =>
+			frm.doc.transport_handover
+				? { filters: { status: "Active" } }
+				: {
+						query: "vuna_transport.api.get_drivers_for_allocation",
+						filters: {
+							company: frm.doc.company,
+							delivery_loads: (frm.doc.delivery_loads || [])
+								.map((row) => row.delivery_load)
+								.filter(Boolean),
+						},
+				  }
+		);
 	},
 
 	refresh(frm) {
+		if (frm.doc.transport_handover) {
+			frappe
+				.call({
+					method: "vuna_transport.services.execution.transport_handover_service.get_handover_context",
+					args: {
+						handover: frm.doc.transport_handover,
+						allocation: frm.is_new() ? null : frm.doc.name,
+					},
+				})
+				.then(({ message }) => {
+					frm._available_hub_notes = message.available_notes;
+				});
+			if (frm.doc.docstatus === 1) {
+				frm.add_custom_button(
+					__("Delivery Trip"),
+					() =>
+						frappe.model.open_mapped_doc({
+							method: "vuna_transport.services.fleet.vehicle_allocation_service.make_delivery_trip_from_allocation",
+							frm,
+						}),
+					__("Create")
+				);
+			}
+		}
 		setup_allocation_route_actions(frm);
 		render_allocation_cost_breakdown(frm);
 		refresh_allocation_items(frm);
 		// Transport Loads are retained as the demand record. The server-side
 		// cancellation flow detaches this allocation before Frappe checks links.
 		frm.ignore_doctypes_on_cancel_all = ["Transport Load"];
+		if (frm.doc.transport_handover) {
+			frm.ignore_doctypes_on_cancel_all.push(
+				"Transport Handover",
+				"Delivery Note",
+				"Serial and Batch Bundle"
+			);
+		}
 		set_allocation_execution_indicator(frm, frm.doc.status || "Draft");
 		update_load_selection_button(frm);
 		frm.remove_custom_button(__("Delivery Notes"), __("Create"));
@@ -87,6 +141,10 @@ frappe.ui.form.on("Vehicle Allocation", {
 		const loads = (frm.doc.delivery_loads || [])
 			.map((row) => row.delivery_load)
 			.filter(Boolean);
+		if (frm.doc.transport_handover) {
+			if (frm.doc.docstatus === 1) add_next_execution_action(frm);
+			return;
+		}
 		if (frm.doc.docstatus === 1 && loads.length) {
 			add_next_execution_action(frm);
 		}
@@ -411,7 +469,7 @@ function select_delivery_loads(frm) {
 
 function update_load_selection_button(frm) {
 	frm.remove_custom_button(__("Select Transport Loads"), __("Planning"));
-	if (frm.doc.docstatus === 0) {
+	if (frm.doc.docstatus === 0 && !frm.doc.transport_handover) {
 		frm.add_custom_button(
 			__("Select Transport Loads"),
 			() => select_delivery_loads(frm),
@@ -506,6 +564,7 @@ frappe.ui.form.on("Vehicle Allocation Load", {
 });
 
 async function refresh_allocation_items(frm) {
+	if (frm.doc.transport_handover) return;
 	// Never add unsaved child rows to a submitted document merely by opening it.
 	if (frm.doc.docstatus !== 0) return;
 	const request = (frm._allocation_items_request = (frm._allocation_items_request || 0) + 1);

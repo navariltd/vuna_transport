@@ -213,6 +213,22 @@
    "child": 1,
    "collapsible": 1,
    "hidden": 0,
+   "icon": "warehouse",
+   "indent": 0,
+   "is_default_module": 0,
+   "keep_closed": 0,
+   "label": "Transport Handovers",
+   "link_to": "Transport Handover",
+   "link_type": "DocType",
+   "open_in_new_tab": 1,
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "added": 0,
+   "child": 1,
+   "collapsible": 1,
+   "hidden": 0,
    "icon": "list-checks",
    "indent": 0,
    "is_default_module": 0,
@@ -711,7 +727,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-05 14:37:31.957571",
+ "modified": "2026-12-10 15:21:52.135403",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Dispatch Operations",

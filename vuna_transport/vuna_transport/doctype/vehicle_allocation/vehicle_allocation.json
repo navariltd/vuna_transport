@@ -22,9 +22,12 @@
   "column_break_zvtf",
   "cost_structure",
   "planned_reporting_time",
+  "planned_completion_time",
   "crew_section",
   "crew",
   "delivery_load_section",
+  "transport_handover",
+  "handover_notes",
   "delivery_loads",
   "replacement_section",
   "assignment_event",
@@ -230,7 +233,9 @@
    "fieldtype": "Table",
    "label": "Transport Loads",
    "options": "Vehicle Allocation Load",
-   "reqd": 1
+   "reqd": 0,
+   "mandatory_depends_on": "eval:!doc.transport_handover",
+   "depends_on": "eval:!doc.transport_handover"
   },
   {
    "fieldname": "allocation_capacity_summary",
@@ -572,6 +577,29 @@
    "fieldname": "cost_breakdown_preview",
    "fieldtype": "HTML",
    "label": "Cost Breakdown"
+  },
+  {
+   "fieldname": "transport_handover",
+   "label": "Transport Handover",
+   "fieldtype": "Link",
+   "options": "Transport Handover",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "handover_notes",
+   "label": "Onward Delivery Notes",
+   "fieldtype": "Table",
+   "options": "Transport Handover Note",
+   "depends_on": "eval:!!doc.transport_handover",
+   "mandatory_depends_on": "eval:!!doc.transport_handover"
+  },
+  {
+   "fieldname": "planned_completion_time",
+   "label": "Planned Completion",
+   "fieldtype": "Datetime",
+   "depends_on": "eval:!!doc.transport_handover",
+   "mandatory_depends_on": "eval:!!doc.transport_handover"
   }
  ],
  "grid_page_length": 50,
@@ -592,7 +620,7 @@
    "table_fieldname": "delivery_loads"
   }
  ],
- "modified": "2026-12-10 13:17:03.186530",
+ "modified": "2026-12-10 15:21:52.135403",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Vehicle Allocation",

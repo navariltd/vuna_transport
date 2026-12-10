@@ -48,6 +48,10 @@ def start_mobile_delivery_trip(installation_id, trip_name, device_identifier=Non
 		update_modified=True,
 	)
 	trip.reload()
+	if isinstance(trip.get("vuna_transport_handover"), str) and trip.vuna_transport_handover:
+		from vuna_transport.services.execution.handover_allocation_service import sync_trip
+
+		sync_trip(trip)
 	if getattr(trip, "vuna_task_based", 0):
 		from vuna_transport.services.execution.trip_task_service import sync_task_execution
 
