@@ -984,7 +984,11 @@ def _sync_trip_execution_allocation(load, allocation, rollback=False):
 	if allocation.assignment_event == "Reallocation" or rollback:
 		values["vuna_reallocation_count"] = max(current_count + (-1 if rollback else 1), 0)
 	frappe.db.set_value("Delivery Trip", trip.name, values, update_modified=True)
-	frappe.get_doc("Delivery Trip", trip.name).add_comment(
+	trip_doc = frappe.get_doc("Delivery Trip", trip.name)
+	from vuna_transport.services.fleet.crew_service import sync_reallocated_trip_crew
+
+	sync_reallocated_trip_crew(trip_doc, allocation)
+	trip_doc.add_comment(
 		"Info",
 		_("Execution allocation changed to {0}: vehicle {1}, driver {2}.").format(
 			allocation.name,

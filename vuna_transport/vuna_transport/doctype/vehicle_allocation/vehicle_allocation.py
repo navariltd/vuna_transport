@@ -9,6 +9,7 @@ from frappe.utils import now_datetime
 from vuna_transport.services.costing.transport_cost_estimation_service import (
 	estimate_transport_cost_for_loads,
 )
+from vuna_transport.services.fleet.crew_service import validate_allocation_crew
 from vuna_transport.services.fleet.vehicle_allocation_service import (
 	activate_allocation,
 	get_allocation_load_names,
@@ -23,6 +24,7 @@ from vuna_transport.services.routing.allocation_route_service import validate_ro
 class VehicleAllocation(Document):
 	def validate(self):
 		validate_allocation(self)
+		validate_allocation_crew(self)
 		from vuna_transport.services.fleet.allocation_cargo_service import collect_load_items
 		from vuna_transport.services.fleet.vehicle_allocation_service import get_allocation_loads
 

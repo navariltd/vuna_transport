@@ -289,6 +289,9 @@ def make_task_trip(allocation, loads):
 	trip.vehicle = trip.vuna_current_vehicle = allocation.vehicle
 	trip.driver = trip.vuna_current_driver = allocation.driver
 	trip.vuna_vehicle_allocation = trip.vuna_current_vehicle_allocation = allocation.name
+	from vuna_transport.services.fleet.crew_service import copy_allocation_crew
+
+	copy_allocation_crew(trip, allocation)
 	trip.departure_time = allocation.planned_reporting_time or now_datetime()
 	trip.vuna_task_based = 1
 	specs = plan_tasks(loads)

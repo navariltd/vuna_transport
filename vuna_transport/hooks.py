@@ -374,6 +374,7 @@ doc_events = {
 			"vuna_transport.services.execution.lineage_service.prepare_delivery_trip_cancellation",
 		],
 		"validate": [
+			"vuna_transport.services.fleet.crew_service.validate_trip_crew",
 			"vuna_transport.services.execution.lineage_service.validate_delivery_trip",
 			"vuna_transport.services.routing.trip_route_estimate_service.validate_trip_estimate",
 		],

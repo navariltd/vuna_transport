@@ -54,6 +54,15 @@
   },
   {
    "child": 1,
+   "hidden": 0,
+   "icon": "users",
+   "label": "Crew Members",
+   "link_to": "Transport Crew Member",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
    "collapsible": 1,
    "icon": "truck",
    "indent": 0,

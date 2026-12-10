@@ -22,6 +22,8 @@
   "column_break_zvtf",
   "cost_structure",
   "planned_reporting_time",
+  "crew_section",
+  "crew",
   "delivery_load_section",
   "delivery_loads",
   "replacement_section",
@@ -373,6 +375,17 @@
    "reqd": 1
   },
   {
+   "fieldname": "crew_section",
+   "fieldtype": "Section Break",
+   "label": "Crew"
+  },
+  {
+   "fieldname": "crew",
+   "fieldtype": "Table",
+   "label": "Crew Members",
+   "options": "Transport Crew Assignment"
+  },
+  {
    "depends_on": "eval:doc.allocation_type == 'Subcontractor'",
    "fieldname": "supplier",
    "fieldtype": "Link",
@@ -579,7 +592,7 @@
    "table_fieldname": "delivery_loads"
   }
  ],
- "modified": "2026-11-18 16:03:40.949566",
+ "modified": "2026-12-10 13:17:03.186530",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Vehicle Allocation",

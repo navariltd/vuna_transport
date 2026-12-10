@@ -574,6 +574,10 @@ def create_delivery_trip_for_load(load):
 	delivery_trip.vuna_current_vehicle_allocation = allocation.name if allocation else None
 	delivery_trip.vuna_current_vehicle = allocation.vehicle if allocation else None
 	delivery_trip.vuna_current_driver = allocation.driver if allocation else None
+	if allocation:
+		from vuna_transport.services.fleet.crew_service import copy_allocation_crew
+
+		copy_allocation_crew(delivery_trip, allocation)
 	delivery_trip.vuna_reallocation_count = 0
 	_populate_delivery_stop_links(delivery_trip, loads)
 	from vuna_transport.services.routing.allocation_route_service import order_trip_stops
