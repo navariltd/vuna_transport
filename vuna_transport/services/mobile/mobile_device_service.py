@@ -529,6 +529,9 @@ def submit_mobile_proof_of_delivery(
 		item.rejection_reason = values.get("rejection_reason")
 		item.rejection_reason_remarks = values.get("rejection_reason_remarks")
 
+	from vuna_transport.services.execution.return_goods_location_service import apply_mobile_goods_location
+
+	apply_mobile_goods_location(pod, payload)
 	pod.save()
 	pod.submit()
 	return _mobile_pod_submission_response(
@@ -799,6 +802,7 @@ def _serialize_pod(pod):
 		"received_by": pod.received_by,
 		"receiver_phone": pod.receiver_phone,
 		"remarks": pod.remarks,
+		"goods_location": pod.get("goods_location"),
 		"notes": pod.notes,
 		"signature": pod.signature,
 		"delivery_photo": pod.delivery_photo,

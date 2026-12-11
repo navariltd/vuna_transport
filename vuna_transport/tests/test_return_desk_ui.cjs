@@ -140,6 +140,27 @@ test("receipt recording is in the primary Create menu after Actions, including m
   }
 });
 
+test("Goods Location is an inline mandatory choice only for an editable POD-linked customer return", () => {
+  const f = fixture();
+  f.handlers.refresh(f.frm);
+  assert.equal(f.visibility.get("custody"), false);
+  Object.assign(f.frm.doc, {
+    return_context: "Customer",
+    proof_of_delivery: "POD",
+  });
+  f.handlers.refresh(f.frm);
+  assert.equal(f.visibility.get("custody"), true);
+  assert.equal(f.required.get("custody"), true);
+  assert.equal(f.properties.get("custody.read_only"), false);
+  f.frm.doc.__onload = { goods_location_editable: false };
+  f.handlers.refresh(f.frm);
+  assert.equal(f.required.get("custody"), false);
+  assert.equal(f.properties.get("custody.read_only"), true);
+  f.frm.doc.return_context = "Depot";
+  f.handlers.refresh(f.frm);
+  assert.equal(f.properties.get("custody.read_only"), true);
+});
+
 test("receipt recording is unavailable for draft, depot, closed, diversion and read-only requests", () => {
   for (const changes of [
     { docstatus: 0 },

@@ -241,6 +241,7 @@ class TestOfflineMobilePODSubmission(TestCase):
 		create_pod.return_value = "POD-0001"
 		item = SimpleNamespace(
 			name="POD-ITEM-0001",
+			ordered_qty=10,
 			delivery_note_item="DN-ITEM-0001",
 			item_code="ITEM-0001",
 			delivered_qty=10,
@@ -276,6 +277,7 @@ class TestOfflineMobilePODSubmission(TestCase):
 					"accuracy": 6,
 					"captured_at": "2026-10-15T09:00:00Z",
 				},
+				"goods_location": "Left With Customer",
 				"items": [
 					{
 						"name": "DN-ITEM-0001",
@@ -288,6 +290,7 @@ class TestOfflineMobilePODSubmission(TestCase):
 		)
 
 		self.assertEqual(item.delivered_qty, 7)
+		self.assertEqual(pod.goods_location, "Left With Customer")
 		self.assertEqual(item.rejection_reason, "Damaged")
 		self.assertEqual(pod.mobile_request_id, "52f15a24-fd9c-45b7-b395-269353b5ad79")
 		self.assertEqual((pod.latitude, pod.longitude, pod.location_accuracy), (-1.2, 36.8, 6))

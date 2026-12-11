@@ -25,6 +25,7 @@
   "return_reasons",
   "column_break_sxsa",
   "return_warehouse",
+  "custody",
   "sources_section",
   "source_documents",
   "get_items",
@@ -68,7 +69,6 @@
   "resolved_on",
   "custody_tab",
   "return_section",
-  "custody",
   "responsible_party",
   "physical_resolution",
   "custody_events",
@@ -590,13 +590,18 @@
   {
    "fieldname": "custody",
    "fieldtype": "Select",
-   "hidden": 1,
-   "label": "Custody",
+   "no_copy": 1,
+   "allow_on_submit": 1,
+   "depends_on": "eval:!!doc.proof_of_delivery",
+   "mandatory_depends_on": "eval:!!doc.proof_of_delivery && doc.return_context != 'Depot' && doc.docstatus == 0",
+   "label": "Goods Location",
    "options": "\nStill With Vehicle\nLeft With Customer\nHeld By Transporter\nReturned To Depot\nTransferred To Another Vehicle\nSplit Custody\nUnknown"
   },
   {
    "fieldname": "responsible_party",
    "fieldtype": "Select",
+   "no_copy": 1,
+   "allow_on_submit": 1,
    "hidden": 1,
    "label": "Responsible Party",
    "options": "\nCompany\nCustomer\nTransporter\nDriver\nThird Party\nUnknown"
@@ -611,6 +616,8 @@
   {
    "fieldname": "custody_events",
    "fieldtype": "Table",
+   "no_copy": 1,
+   "allow_on_submit": 1,
    "hidden": 1,
    "label": "Custody History",
    "options": "Return Custody Event",

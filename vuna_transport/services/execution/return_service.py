@@ -909,10 +909,13 @@ def record_custody_transfer(
 		frappe.throw(_("Select the custody now responsible for the goods."))
 	if not responsible_party or responsible_party == "Unknown":
 		frappe.throw(_("Select the party responsible for the goods."))
+	from vuna_transport.services.execution.return_goods_location_service import customer_rejection
+
 	from_custody = request.custody
 	request.custody = to_custody
 	request.responsible_party = responsible_party
-	request.append_custody_event(from_custody, to_custody, responsible_party, remarks)
+	if not customer_rejection(request):
+		request.append_custody_event(from_custody, to_custody, responsible_party, remarks)
 	if request.docstatus == 1:
 		request.flags.ignore_validate_update_after_submit = True
 	request.save()
@@ -1848,6 +1851,7 @@ def create_return_request_from_pod(proof_of_delivery: str):
 			"delivery_address": pod.delivery_address,
 			"return_warehouse": _default_return_warehouse(pod.delivery_note),
 			"return_source": "Failed Delivery" if pod.status == "Failed" else "Delivery Rejection",
+			"custody": pod.get("goods_location"),
 			"initiated_by": "Dispatcher",
 			"delivery_method": "Return Collection",
 			"return_remarks": pod.remarks or pod.notes,

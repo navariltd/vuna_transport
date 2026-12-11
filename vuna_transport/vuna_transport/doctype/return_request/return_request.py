@@ -19,6 +19,9 @@ class ReturnRequest(Document):
 
 		self.set_onload("has_receipt_diversion", has_receipt_diversion(self))
 		self.set_onload("return_actions", get_return_action_context(self))
+		from vuna_transport.services.execution.return_goods_location_service import editable_location
+
+		self.set_onload("goods_location_editable", editable_location(self))
 
 	def before_validate(self):
 		if self.docstatus == 0 and self.is_new() and not self.return_warehouse:
@@ -29,12 +32,15 @@ class ReturnRequest(Document):
 	def before_insert(self):
 		if not self.process_version:
 			self.process_version = "Custody and Inspection"
-		if self.custody:
+		if self.custody and not (self.proof_of_delivery and self.return_context != "Depot"):
 			self.append_custody_event(
 				None, self.custody, self.responsible_party, _("Initial custody recorded.")
 			)
 
 	def validate(self):
+		from vuna_transport.services.execution.return_goods_location_service import validate_goods_location
+
+		validate_goods_location(self)
 		from vuna_transport.services.execution.return_receipt_outcome_service import guard_history
 
 		guard_history(self)
@@ -75,6 +81,9 @@ class ReturnRequest(Document):
 		return populate_source_items(self)
 
 	def before_update_after_submit(self):
+		from vuna_transport.services.execution.return_goods_location_service import validate_goods_location
+
+		validate_goods_location(self)
 		from vuna_transport.services.execution.return_pickup_address_service import guard_approved_addresses
 
 		guard_approved_addresses(self)

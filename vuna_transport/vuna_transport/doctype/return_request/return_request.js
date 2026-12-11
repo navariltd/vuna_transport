@@ -346,6 +346,7 @@ frappe.ui.form.on("Return Request", {
 	},
 
 	refresh(frm) {
+		update_goods_location_control(frm);
 		set_default_return_warehouse(frm);
 		update_return_source_notice(frm);
 		update_return_entry_controls(frm);
@@ -964,6 +965,20 @@ function update_return_entry_controls(frm) {
 		items.cannot_add_rows = true;
 		items.refresh();
 	}
+}
+
+function update_goods_location_control(frm) {
+	const visible = !!frm.doc.proof_of_delivery;
+	const editable =
+		visible &&
+		frm.doc.return_context !== "Depot" &&
+		frm.doc.docstatus !== 2 &&
+		!["Closed", "Cancelled", "Resolved"].includes(frm.doc.status) &&
+		!frm.doc.shipment_diversion &&
+		(frm.doc.__onload?.goods_location_editable ?? frm.doc.docstatus === 0);
+	frm.toggle_display("custody", visible);
+	frm.toggle_reqd?.("custody", editable);
+	frm.set_df_property?.("custody", "read_only", !editable);
 }
 
 async function set_default_return_warehouse(frm) {
