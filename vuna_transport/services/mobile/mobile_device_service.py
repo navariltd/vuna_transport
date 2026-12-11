@@ -178,6 +178,8 @@ def get_assigned_delivery_trips(installation_id, device_identifier=None):
 			"name",
 			"status",
 			"company",
+			"modified",
+			"docstatus",
 			"vehicle",
 			"driver",
 			"departure_time",
@@ -221,6 +223,11 @@ def get_mobile_offline_manifest(installation_id, device_identifier=None):
 	assigned = get_assigned_delivery_trips(installation_id, device_identifier)
 	if not assigned.get("linked"):
 		return _offline_manifest_response(assigned)
+	from vuna_transport.services.mobile.mobile_offline_access_service import issue_offline_access
+
+	offline_access = issue_offline_access(
+		installation_id, device_identifier, (assigned.get("driver") or {}).get("name")
+	)
 
 	active_trips = [
 		trip for trip in assigned.get("trips", []) if trip.get("status") not in ("Completed", "Cancelled")
@@ -234,7 +241,7 @@ def get_mobile_offline_manifest(installation_id, device_identifier=None):
 		)
 	)[:1000]
 	if not note_names:
-		return _offline_manifest_response(assigned)
+		return _offline_manifest_response(assigned, offline_access=offline_access)
 
 	notes = {
 		row.name: row
@@ -245,6 +252,8 @@ def get_mobile_offline_manifest(installation_id, device_identifier=None):
 				"name",
 				"customer",
 				"customer_name",
+				"modified",
+				"docstatus",
 				"posting_date",
 				"posting_time",
 				"status",
@@ -303,18 +312,37 @@ def get_mobile_offline_manifest(installation_id, device_identifier=None):
 				}
 			)
 
-	return _offline_manifest_response(assigned, delivery_notes)
+	return _offline_manifest_response(assigned, delivery_notes, offline_access=offline_access)
 
 
-def _offline_manifest_response(assigned, delivery_notes=None):
+def _offline_manifest_response(assigned, delivery_notes=None, offline_access=None):
+	trips = assigned.get("trips") or []
+	notes = delivery_notes or []
+	# Treat an exact boundary conservatively: do not claim a complete offline
+	# package when the bounded queries may have excluded additional work.
+	limit_reached = (
+		len(trips) >= 100
+		or sum(len(trip.get("stops") or []) for trip in trips) >= 1000
+		or len(notes) >= 1000
+		or sum(len(note["delivery_note"].get("items") or []) for note in notes) >= 10000
+	)
 	response = {
 		"assigned": assigned,
 		"delivery_notes": delivery_notes or [],
 		"rejection_reasons": _get_rejection_reasons(),
 		"synced_at": now_datetime(),
+		"download_warnings": [
+			_(
+				"The assigned work reached a download limit. Some trip data may be missing; review assignments before working offline."
+			)
+		]
+		if limit_reached
+		else [],
 	}
 	if assigned.get("linked"):
 		response["map_config"] = get_mobile_map_configuration()
+		if offline_access is not None:
+			response["offline_access"] = offline_access
 	return response
 
 
@@ -792,6 +820,7 @@ def _serialize_pod(pod):
 	return {
 		"name": pod.name,
 		"docstatus": pod.docstatus,
+		"modified": pod.get("modified"),
 		"status": pod.status,
 		"delivery_trip": pod.delivery_trip,
 		"delivery_stop": pod.delivery_stop,
@@ -966,6 +995,7 @@ def _attach_transport_tasks(trip, stops):
 			"name",
 			"delivery_stop",
 			"task_type",
+			"modified",
 			"shipment_diversion",
 			"status",
 			"address",

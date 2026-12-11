@@ -49,8 +49,9 @@ class TestMobileTripExecutionStatus(TestCase):
 		self.assertTrue(stops[0].can_complete_delivery)
 		self.assertFalse(stops[0].requires_trip_start)
 
-	def test_existing_completed_trip_does_not_await_driver_completion(self):
+	def test_erp_completed_trip_can_record_explicit_driver_completion(self):
 		trip = frappe._dict(
+			name="TRIP",
 			docstatus=1,
 			status="Completed",
 			vuna_actual_start="2026-10-15 08:00:00",
@@ -59,7 +60,13 @@ class TestMobileTripExecutionStatus(TestCase):
 		stops = [frappe._dict(visited=1), frappe._dict(visited=1)]
 
 		self.assertEqual(get_mobile_execution_status(trip, stops), "Completed")
-		self.assertFalse(any(get_mobile_execution_actions(trip, stops).values()))
+		with patch(
+			"vuna_transport.services.execution.trip_task_service.tasks_are_complete", return_value=True
+		):
+			actions = get_mobile_execution_actions(trip, stops)
+		self.assertFalse(actions["can_start"])
+		self.assertFalse(actions["can_report_incident"])
+		self.assertTrue(actions["can_complete"])
 
 	def test_completion_timestamp_wins_over_standard_status(self):
 		trip = frappe._dict(

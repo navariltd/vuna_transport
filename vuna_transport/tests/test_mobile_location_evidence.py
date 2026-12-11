@@ -111,7 +111,8 @@ class TestMobileLocationEvidence(TestCase):
 			patch.object(incidents.frappe.db, "get_value", return_value=None),
 			patch.object(incidents.frappe, "get_doc", return_value=incident),
 		):
-			incidents.report_mobile_trip_incident(
+			# This unit test isolates document evidence; receipt/auth coverage is separate.
+			incidents.report_mobile_trip_incident.__wrapped__(
 				"INSTALLATION",
 				"TRIP",
 				{

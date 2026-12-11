@@ -653,13 +653,19 @@ def remove_draft_tasks(doc, method=None):
 			frappe.delete_doc("Transport Trip Task", name, ignore_permissions=True)
 
 
+def tasks_are_complete(trip):
+	"""Read-only counterpart to the completion guard, including task-only trips."""
+	return not (
+		(is_task_trip(trip) and not frappe.db.exists("Transport Trip Task", {"delivery_trip": trip.name}))
+		or frappe.db.exists(
+			"Transport Trip Task",
+			{"delivery_trip": trip.name, "status": ["not in", [*TERMINAL_TASK_STATUSES, "Cancelled"]]},
+		)
+	)
+
+
 def require_tasks_complete(trip):
-	if (
-		is_task_trip(trip) and not frappe.db.exists("Transport Trip Task", {"delivery_trip": trip.name})
-	) or frappe.db.exists(
-		"Transport Trip Task",
-		{"delivery_trip": trip.name, "status": ["not in", [*TERMINAL_TASK_STATUSES, "Cancelled"]]},
-	):
+	if not tasks_are_complete(trip):
 		frappe.throw(
 			_("Complete every transport task through its execution proof before completing this trip.")
 		)

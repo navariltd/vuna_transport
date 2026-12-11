@@ -1,0 +1,29 @@
+{
+ "actions": [],
+ "creation": "2026-12-11 13:28:03.076375",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["action", "delivery_trip", "driver", "device", "request_id", "occurred_at", "receipt_key", "fingerprint", "response"],
+ "fields": [
+  {"fieldname": "action", "fieldtype": "Data", "label": "Action", "read_only": 1, "reqd": 1},
+  {"fieldname": "delivery_trip", "fieldtype": "Link", "options": "Delivery Trip", "label": "Delivery Trip", "read_only": 1, "reqd": 1},
+  {"fieldname": "driver", "fieldtype": "Link", "options": "Driver", "label": "Driver", "read_only": 1, "reqd": 1},
+  {"fieldname": "device", "fieldtype": "Link", "options": "Transport Mobile Device", "label": "Device", "read_only": 1, "reqd": 1},
+  {"fieldname": "request_id", "fieldtype": "Data", "label": "Request ID", "read_only": 1, "reqd": 1},
+  {"fieldname": "occurred_at", "fieldtype": "Datetime", "label": "Original Capture Time", "read_only": 1},
+  {"fieldname": "receipt_key", "fieldtype": "Data", "label": "Receipt Key", "hidden": 1, "read_only": 1, "reqd": 1, "unique": 1},
+  {"fieldname": "fingerprint", "fieldtype": "Data", "label": "Data Fingerprint", "hidden": 1, "read_only": 1, "reqd": 1},
+  {"fieldname": "response", "fieldtype": "Long Text", "label": "Response", "hidden": 1, "read_only": 1, "reqd": 1}
+ ],
+ "links": [],
+ "modified": "2026-12-11 13:36:12.207126",
+ "modified_by": "Administrator",
+ "module": "Vuna Transport",
+ "name": "Transport Mobile Action Receipt",
+ "owner": "Administrator",
+ "permissions": [{"role": "System Manager", "read": 1}],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
