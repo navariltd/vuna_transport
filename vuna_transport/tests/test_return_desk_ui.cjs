@@ -47,6 +47,8 @@ function fixture() {
   const groups = [];
   const primaryGroups = new Set();
   const visibility = new Map();
+  const required = new Map();
+  const properties = new Map();
   const frm = {
     doc: {
       company: "Company",
@@ -73,6 +75,9 @@ function fixture() {
     refresh_fields() {},
     refresh() {},
     toggle_display: (field, visible) => visibility.set(field, visible),
+    toggle_reqd: (field, value) => required.set(field, value),
+    set_df_property: (field, property, value) =>
+      properties.set(`${field}.${property}`, value),
     set_intro() {},
     add_custom_button: (label, action, group) => {
       buttons.set(label, action);
@@ -95,12 +100,15 @@ function fixture() {
   return {
     frm,
     context,
+    allHandlers: handlers,
     handlers: handlers["Return Request"],
     buttons,
     buttonGroups,
     groups,
     primaryGroups,
     visibility,
+    required,
+    properties,
   };
 }
 
@@ -443,6 +451,80 @@ test("source-table returns hide duplicate header sources while older requests re
   assert.ok(order.indexOf("source_documents") < order.indexOf("items"));
   assert.ok(order.indexOf("source_section") > order.indexOf("connections_tab"));
   assert.ok(order.indexOf("delivery_trip") > order.indexOf("connections_tab"));
+});
+
+test("Get Items stays visible on manual drafts as source rows are added or completed", () => {
+  const state = fixture();
+  const sources = {
+    cannot_add_rows: true,
+    cannot_delete_rows: true,
+    refresh() {},
+  };
+  const items = { refresh() {} };
+  const properties = {};
+  state.frm.fields_dict = {
+    source_documents: { grid: sources },
+    items: { grid: items },
+  };
+  state.frm.set_df_property = (field, property, value) => {
+    properties[field + "." + property] = value;
+  };
+  for (const rows of [
+    [],
+    [{}],
+    [{ document_type: "Stock Entry", source_document: "STE" }],
+  ]) {
+    state.frm.doc.source_documents = rows;
+    state.handlers.refresh(state.frm);
+    assert.equal(state.visibility.get("get_items"), true);
+    assert.equal(properties["source_documents.read_only"], false);
+    assert.equal(sources.cannot_add_rows, false);
+    assert.equal(sources.cannot_delete_rows, false);
+    assert.equal(items.cannot_add_rows, true);
+  }
+  state.allHandlers["Return Request Source"].source_documents_remove(state.frm);
+  assert.equal(state.visibility.get("get_items"), true);
+});
+
+test("proof-linked and submitted sources stay locked, and opening a manual draft restores source editing", () => {
+  const state = fixture();
+  const sources = { refresh() {} };
+  state.frm.fields_dict = { source_documents: { grid: sources } };
+  for (const change of [
+    { docstatus: 1 },
+    { docstatus: 0, proof_of_delivery: "POD" },
+    { proof_of_delivery: null, shipment_diversion: "SD" },
+  ]) {
+    Object.assign(state.frm.doc, change);
+    state.context.update_return_entry_controls(state.frm);
+    assert.equal(state.visibility.get("get_items"), false);
+    assert.equal(sources.cannot_add_rows, true);
+  }
+  Object.assign(state.frm.doc, {
+    docstatus: 0,
+    proof_of_delivery: null,
+    shipment_diversion: null,
+  });
+  state.context.update_return_entry_controls(state.frm);
+  assert.equal(state.visibility.get("get_items"), true);
+  assert.equal(sources.cannot_add_rows, false);
+});
+
+test("Get Items explains incomplete source selection without a server request", async () => {
+  const state = fixture();
+  let calls = 0;
+  const messages = [];
+  state.frm.call = async () => {
+    calls++;
+  };
+  state.context.frappe.msgprint = (message) => messages.push(message);
+  await state.handlers.get_items(state.frm);
+  assert.match(messages.at(-1), /pickup depot/);
+  state.frm.doc.source_warehouse = "Depot";
+  state.frm.doc.source_documents = [{ document_type: "Stock Entry" }];
+  await state.handlers.get_items(state.frm);
+  assert.match(messages.at(-1), /source document in each source row/);
+  assert.equal(calls, 0);
 });
 
 test("new requests use the configured same-company receiving warehouse", async () => {

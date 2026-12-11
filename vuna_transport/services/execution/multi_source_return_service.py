@@ -99,6 +99,9 @@ def validate_approved_sources(request):
 			frappe.throw(
 				_("Approved return sources, items, quantities and UOMs cannot change after submission.")
 			)
+	from vuna_transport.services.execution.return_pickup_address_service import guard_approved_addresses
+
+	guard_approved_addresses(request)
 
 
 def linked_documents(request, *, omit=None):

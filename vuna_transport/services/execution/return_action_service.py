@@ -304,24 +304,41 @@ def get_return_action_context(request):
 		roles & {"System Manager", "Transport Manager", "Transport Dispatcher", "Transport Planner"}
 	)
 	method_issue = _method_issue(request)
+	from vuna_transport.services.execution.return_pickup_address_service import (
+		has_source_locations,
+		item_address,
+		missing_address,
+	)
+
 	address_issue = (
-		_("Select the Customer Pickup Address before assigning this multi-source pickup.")
-		if not depot and len(request.get("source_documents") or []) > 1 and not request.get("pickup_address")
+		_("Set a Pickup Address on each source document before assigning customer pickups.")
+		if not depot and missing_address(request)
 		else None
 	)
 	from vuna_transport.services.demand.source_policy_service import get_source_policy
 
 	workflow = get_source_policy("Return Request").get("required_workflow_state")
 	approved = not workflow or request.get("workflow_state") == workflow
-	remaining_pickup = any(
-		max(
-			flt(collected.get(row.name)) if collected is not None else 0,
-			posted[row.name if depot else source_key(row)],
-		)
-		+ 1e-6
-		< (flt(row.requested_return_qty) - decisions[row.name]["declined"])
-		* (flt(row.conversion_factor) or 1)
+	remaining_rows = [
+		row
 		for row in request.items
+		if (
+			max(
+				flt(collected.get(row.name)) if collected is not None else 0,
+				posted[row.name if depot else source_key(row)],
+			)
+			+ 1e-6
+			< (flt(row.requested_return_qty) - decisions[row.name]["declined"])
+			* (flt(row.conversion_factor) or 1)
+		)
+	]
+	remaining_pickup = bool(remaining_rows)
+	active_tasks = [task for task in tasks if task.status not in TERMINAL]
+	reserved_addresses = {task.get("address") for task in active_tasks}
+	unassigned_pickup = (
+		any(item_address(request, row) not in reserved_addresses for row in remaining_rows)
+		if has_source_locations(request)
+		else not active_tasks
 	)
 	tracking_issue = any(
 		(item_setup[row.item_code].get("has_batch_no") and not row.get("batch_no"))
@@ -349,7 +366,7 @@ def get_return_action_context(request):
 	)
 	available(
 		"pickup",
-		pickup_ready and not demands and not any(task.status not in TERMINAL for task in tasks),
+		pickup_ready and not demands and unassigned_pickup,
 		method_issue or warehouse_issue or address_issue,
 	)
 	available(

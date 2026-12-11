@@ -4,6 +4,12 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from vuna_transport.services.execution.return_pickup_address_service import (
+	addresses,
+	has_source_locations,
+	item_address,
+	missing_address,
+)
 from vuna_transport.services.shared.security_service import require_document_permission
 
 TERMINAL = ("Completed", "Completed with Variance", "Failed", "Cancelled")
@@ -93,11 +99,11 @@ def validate_stop(request, trip, stop_name):
 	if request.return_context != "Depot":
 		if not request.customer or request.customer != context["customer"]:
 			frappe.throw(_("The pickup stop must belong to the Return Request customer."))
-		if len(request.get("source_documents") or []) > 1 and (
-			not request.get("pickup_address")
-			or frappe.get_doc("Delivery Stop", stop_name).address != request.pickup_address
+		if request.get("source_documents") and (
+			missing_address(request)
+			or frappe.get_doc("Delivery Stop", stop_name).address not in addresses(request)
 		):
-			frappe.throw(_("Choose the stop at the confirmed Customer Pickup Address."))
+			frappe.throw(_("Choose a stop at one of the approved source pickup addresses."))
 	else:
 		if not _matches_depot(context, _source_warehouse(request)):
 			frappe.throw(_("The pickup stop must identify the depot holding these returned goods."))
@@ -116,6 +122,7 @@ def _matching_stops(request, trip):
 	from vuna_transport.services.execution.collection_reference_service import stop_context
 
 	source = _source_warehouse(request) if request.return_context == "Depot" else None
+	groups = unassigned_groups(request) if has_source_locations(request) else None
 	result = []
 	for stop in trip.delivery_stops:
 		if stop.visited:
@@ -125,11 +132,13 @@ def _matching_stops(request, trip):
 				continue
 		elif not request.customer or stop.customer != request.customer:
 			continue
-		elif len(request.get("source_documents") or []) > 1 and stop.address != request.get("pickup_address"):
+		elif request.get("source_documents") and stop.address not in addresses(request):
+			continue
+		if groups is not None and stop.address not in groups:
 			continue
 		party = source or stop.customer or stop.address
 		label = f"{stop.idx}. {party}"
-		if source and stop.address:
+		if stop.address:
 			label += f" — {stop.address}"
 		result.append({"value": stop.name, "label": label})
 	return result
@@ -162,9 +171,14 @@ def get_assignment_trip_query(
 		order_by="creation desc",
 	)
 	result = []
+	grouped_available = has_source_locations(request) and bool(unassigned_groups(request))
 	for name in candidates:
 		trip = frappe.get_doc("Delivery Trip", name)
-		if _active_trip(request, trip) and trip.has_permission("write") and _matching_stops(request, trip):
+		if (
+			_active_trip(request, trip)
+			and trip.has_permission("write")
+			and (grouped_available or _matching_stops(request, trip))
+		):
 			result.append((trip.name, trip.driver))
 	return result[max(int(start), 0) : max(int(start), 0) + max(int(page_len), 1)]
 
@@ -208,6 +222,198 @@ def remaining_items(request):
 	return result
 
 
+def _items_at(request, address):
+	rows = {row.name: row for row in request.items}
+	return [
+		item
+		for item in remaining_items(request)
+		if item_address(request, rows[item["return_request_item"]]) == address
+	]
+
+
+def active_pickups(request):
+	return frappe.get_all(
+		"Transport Trip Task",
+		filters={
+			"return_request": request.name,
+			"task_type": "Return Pickup",
+			"status": ["not in", list(TERMINAL)],
+		},
+		fields=["name", "address", "delivery_trip", "delivery_stop"],
+	)
+
+
+def unassigned_groups(request):
+	reserved = {row.address for row in active_pickups(request)}
+	rows = {row.name: row for row in request.items}
+	groups = {}
+	for item in remaining_items(request):
+		address = item_address(request, rows[item["return_request_item"]])
+		if address and address not in reserved:
+			groups.setdefault(address, []).append(item)
+	return groups
+
+
+def _customer_pickup_request(request):
+	if request.return_context == "Depot" or not has_source_locations(request) or missing_address(request):
+		frappe.throw(
+			_("Set a Pickup Address on each customer source document before assigning grouped pickups.")
+		)
+
+
+def _pickup_stop(request, trip, address):
+	# A short/failed collection is a completed visit. A retry needs a fresh stop,
+	# even when a delivery at that same stop still awaits its own customer POD.
+	used = {
+		row.get("delivery_stop")
+		for row in frappe.get_all(
+			"Transport Trip Task",
+			filters={
+				"return_request": request.name,
+				"delivery_trip": trip.name,
+				"task_type": "Return Pickup",
+				"status": ["in", [value for value in TERMINAL if value != "Cancelled"]],
+			},
+			fields=["delivery_stop"],
+		)
+	}
+	return next(
+		(
+			row
+			for row in trip.delivery_stops
+			if not row.visited
+			and row.customer == request.customer
+			and row.address == address
+			and row.name not in used
+		),
+		None,
+	)
+
+
+@frappe.whitelist(methods=["GET"])
+def get_pickup_assignment_plan(return_request: str, delivery_trip: str) -> list:
+	request = frappe.get_doc("Return Request", return_request)
+	trip = frappe.get_doc("Delivery Trip", delivery_trip)
+	_dispatcher(request, trip)
+	_approval(request)
+	_customer_pickup_request(request)
+	if not _active_trip(request, trip):
+		frappe.throw(_("Choose an active submitted trip with a driver in the Return Request company."))
+	rows = {row.name: row for row in request.items}
+	result = []
+	for address, items in sorted(unassigned_groups(request).items()):
+		stop = _pickup_stop(request, trip, address)
+		result.append(
+			{
+				"pickup_address": address,
+				"selected": 1,
+				"source_documents": ", ".join(
+					sorted({rows[item["return_request_item"]].get("source_document") or "" for item in items})
+				),
+				"item_count": len(items),
+				"stop_label": _("Existing stop {0}").format(stop.idx) if stop else _("New pickup stop"),
+			}
+		)
+	return result
+
+
+def _append_customer_pickup_stop(request, trip, address):
+	from frappe.utils import now_datetime
+
+	from vuna_transport.services.execution.return_pickup_address_service import validate_customer_address
+	from vuna_transport.services.routing.trip_route_estimate_service import COST_FIELDS, DISTANCE_FIELDS
+
+	validate_customer_address(address, request.customer)
+	stop = frappe.get_doc(
+		{
+			"doctype": "Delivery Stop",
+			"parent": trip.name,
+			"parenttype": "Delivery Trip",
+			"parentfield": "delivery_stops",
+			"docstatus": 1,
+			"idx": max((row.idx for row in trip.delivery_stops), default=0) + 1,
+			"customer": request.customer,
+			"address": address,
+			"visited": 0,
+			"vuna_stop_type": "Customer",
+			"vuna_pickup_return_request": request.name,
+		}
+	)
+	stop.insert(ignore_permissions=True)
+	trip.delivery_stops.append(stop)
+	values = {
+		field: 0 if trip.meta.get_field(field).fieldtype in ("Float", "Currency", "Int") else None
+		for field in (*DISTANCE_FIELDS, *COST_FIELDS)
+	}
+	values.update(
+		vuna_route_estimate_status="Outdated",
+		vuna_route_preview_token=None,
+		total_distance=0,
+		vuna_route_cost_warnings=_(
+			"Return pickup stops were added. Recalculate the trip route and estimate."
+		),
+		modified=now_datetime(),
+		modified_by=frappe.session.user,
+	)
+	frappe.db.set_value("Delivery Trip", trip.name, values, update_modified=False)
+	frappe.publish_realtime(
+		"doc_update",
+		{"doctype": "Delivery Trip", "name": trip.name},
+		doctype="Delivery Trip",
+		docname=trip.name,
+		after_commit=True,
+	)
+	return stop
+
+
+@frappe.whitelist(methods=["POST"])
+def assign_customer_pickups(return_request: str, delivery_trip: str, pickup_addresses: list | str) -> list:
+	selected = frappe.parse_json(pickup_addresses) if isinstance(pickup_addresses, str) else pickup_addresses
+	if (
+		not isinstance(selected, list)
+		or not selected
+		or len(selected) > 100
+		or any(not isinstance(name, str) or not name for name in selected)
+		or len(selected) != len(set(selected))
+	):
+		frappe.throw(_("Choose between one and 100 different pickup addresses."))
+	frappe.db.get_value("Delivery Trip", delivery_trip, "name", for_update=True)
+	frappe.db.get_value("Return Request", return_request, "name", for_update=True)
+	trip, request = (
+		frappe.get_doc("Delivery Trip", delivery_trip),
+		frappe.get_doc("Return Request", return_request),
+	)
+	_dispatcher(request, trip)
+	_approval(request)
+	_customer_pickup_request(request)
+	if not _active_trip(request, trip):
+		frappe.throw(_("Choose an active submitted trip with a driver in the Return Request company."))
+	groups = unassigned_groups(request)
+	active = {row.address: row for row in active_pickups(request)}
+	for address in selected:
+		if address in active and active[address].delivery_trip != trip.name:
+			frappe.throw(_("Pickup at {0} is already assigned to another trip.").format(address))
+		if address not in active and address not in groups:
+			frappe.throw(
+				_("The selected pickup address has no unassigned return items. Refresh the request.")
+			)
+	result = []
+	frappe.db.savepoint("assign_customer_pickups")
+	try:
+		for address in selected:
+			if address in active:
+				result.append(active[address].name)
+				continue
+			stop = _pickup_stop(request, trip, address)
+			if stop is None:
+				stop = _append_customer_pickup_stop(request, trip, address)
+			result.append(assign_return_pickup(request.name, trip.name, stop.name))
+	except Exception:
+		frappe.db.rollback(save_point="assign_customer_pickups")
+		raise
+	return result
+
+
 @frappe.whitelist()
 def get_assignment_stops(return_request: str, delivery_trip: str):
 	request = frappe.get_doc("Return Request", return_request)
@@ -241,9 +447,11 @@ def assign_return_pickup(return_request: str, delivery_trip: str, delivery_stop:
 		"name",
 	):
 		return existing
-	if frappe.db.exists(
-		"Transport Trip Task", {"return_request": request.name, "status": ["not in", list(TERMINAL)]}
-	):
+	stop = validate_stop(request, trip, delivery_stop)
+	active_filters = {"return_request": request.name, "status": ["not in", list(TERMINAL)]}
+	if has_source_locations(request):
+		active_filters["address"] = stop.address
+	if frappe.db.exists("Transport Trip Task", active_filters):
 		frappe.throw(_("This Return Request already has an active direct pickup assignment."))
 	if frappe.db.exists(
 		"Transport Demand",
@@ -258,10 +466,11 @@ def assign_return_pickup(return_request: str, delivery_trip: str, delivery_stop:
 		frappe.throw(
 			_("These goods were already collected; complete receiving instead of creating another pickup.")
 		)
-	stop = validate_stop(request, trip, delivery_stop)
 	if stop.visited:
 		frappe.throw(_("Choose a stop that the driver has not completed."))
 	items = remaining_items(request)
+	if has_source_locations(request):
+		items = _items_at(request, stop.address)
 	if not items:
 		frappe.throw(_("This Return Request has no outstanding collection quantity."))
 	sources = {row.name: row for row in request.items}
@@ -321,6 +530,17 @@ def remove_return_pickup(task_name: str):
 			_("Cancel/delete the pickup POD and its stock transaction before removing this assignment.")
 		)
 	task.db_set("status", "Cancelled")
+	if not frappe.db.exists(
+		"Transport Trip Task",
+		{
+			"delivery_trip": task.delivery_trip,
+			"delivery_stop": task.delivery_stop,
+			"status": ["!=", "Cancelled"],
+		},
+	):
+		stop = frappe.get_doc("Delivery Stop", task.delivery_stop)
+		if stop.get("vuna_pickup_return_request") == request.name and not stop.delivery_note:
+			stop.db_set({"visited": 1, "vuna_pickup_return_request": None})
 	from vuna_transport.services.execution.trip_task_service import sync_task_execution
 
 	sync_task_execution(task)
@@ -341,7 +561,9 @@ def direct_context(task):
 		or task.transport_demand
 	):
 		frappe.throw(_("Direct pickup must retain its approved Return Request, trip and stop."))
-	validate_stop(request, trip, task.delivery_stop)
+	stop = validate_stop(request, trip, task.delivery_stop)
+	if task.address != stop.address:
+		frappe.throw(_("The pickup task must retain its approved stop address."))
 	return trip, None, request, None
 
 
@@ -349,15 +571,19 @@ def direct_items(task):
 	_trip, _demand, request, _load = direct_context(task)
 	sources = {row.name: row for row in request.items}
 	result = []
+	seen = set()
 	for cargo in task.items:
 		source = sources.get(cargo.return_request_item)
 		if (
 			not source
+			or cargo.return_request_item in seen
+			or (has_source_locations(request) and item_address(request, source) != task.address)
 			or source.item_code != cargo.item_code
 			or source.uom != cargo.uom
 			or flt(source.conversion_factor) != flt(cargo.conversion_factor)
 		):
 			frappe.throw(_("Pickup task items must retain their approved return item references."))
+		seen.add(cargo.return_request_item)
 		result.append(
 			{
 				"source_row": source.name,

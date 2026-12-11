@@ -7,6 +7,8 @@
  "field_order": [
   "document_type",
   "source_document",
+  "pickup_address",
+  "shipping_address",
   "posting_date",
   "customer",
   "pickup_warehouse",
@@ -23,7 +25,8 @@
    "label": "Source Type",
    "options": "DocType",
    "reqd": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "columns": 2
   },
   {
    "fieldname": "source_document",
@@ -32,14 +35,16 @@
    "options": "document_type",
    "reqd": 1,
    "in_list_view": 1,
-   "search_index": 1
+   "search_index": 1,
+   "columns": 3
   },
   {
    "fieldname": "posting_date",
    "fieldtype": "Date",
    "label": "Posting Date",
    "read_only": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "columns": 1
   },
   {
    "fieldname": "customer",
@@ -72,7 +77,8 @@
    "options": "Pending\nCompleted",
    "default": "Pending",
    "read_only": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "columns": 1
   },
   {
    "fieldname": "resolution_remarks",
@@ -92,11 +98,29 @@
    "fieldtype": "Datetime",
    "label": "Decision On",
    "read_only": 1
+  },
+  {
+   "fieldname": "shipping_address",
+   "fieldtype": "Link",
+   "label": "Delivered To",
+   "options": "Address",
+   "read_only": 1,
+   "depends_on": "eval:doc.document_type != 'Stock Entry'"
+  },
+  {
+   "fieldname": "pickup_address",
+   "fieldtype": "Link",
+   "label": "Pickup Address",
+   "options": "Address",
+   "in_list_view": 1,
+   "columns": 3,
+   "depends_on": "eval:doc.document_type != 'Stock Entry'",
+   "description": "Defaults to the delivery address; change only if the goods are held elsewhere."
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-12-01 19:07:11.000000",
+ "modified": "2026-12-10 16:53:29.250903",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Return Request Source",

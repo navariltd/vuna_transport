@@ -205,6 +205,10 @@ frappe.ui.form.on("Return Request", {
 	},
 
 	setup(frm) {
+		frm.set_query("pickup_address", "source_documents", () => ({
+			query: "frappe.contacts.doctype.address.address.address_query",
+			filters: { link_doctype: "Customer", link_name: frm.doc.customer },
+		}));
 		frm.set_query("return_reason", "items", () => ({ filters: { disabled: 0 } }));
 		frm.set_query("document_type", "source_documents", (doc) => ({
 			filters: {
@@ -344,18 +348,7 @@ frappe.ui.form.on("Return Request", {
 	refresh(frm) {
 		set_default_return_warehouse(frm);
 		update_return_source_notice(frm);
-		const manualDraft =
-			frm.doc.docstatus === 0 && !frm.doc.proof_of_delivery && !frm.doc.shipment_diversion;
-		const sources = frm.doc.source_documents || [];
-		frm.toggle_display(
-			"get_items",
-			manualDraft &&
-				sources.length > 0 &&
-				sources.every((row) => row.document_type && row.source_document) &&
-				!!(frm.doc.return_context === "Depot"
-					? frm.doc.source_warehouse
-					: frm.doc.customer)
-		);
+		update_return_entry_controls(frm);
 		for (const row of frm.doc.items || []) row._return_uom = row.uom;
 		for (const field of ["customer", "sales_order", "credit_note", "return_stock_document"])
 			frm.toggle_display(field, frm.doc.return_context !== "Depot");
@@ -379,7 +372,7 @@ frappe.ui.form.on("Return Request", {
 		) {
 			frm.add_custom_button(
 				__("Assign Pickup to Delivery Trip"),
-				() => {
+				async () => {
 					if (frm.is_dirty()) return frappe.msgprint(__("Save your changes first."));
 					if (frm.doc.transport_arranged_by !== "Company")
 						return frappe.msgprint(
@@ -387,6 +380,15 @@ frappe.ui.form.on("Return Request", {
 								"Select and save a company-arranged Delivery Method to assign this pickup."
 							)
 						);
+					if (
+						frm.doc.return_context !== "Depot" &&
+						(frm.doc.source_documents || []).some((row) => row.pickup_address)
+					) {
+						await frappe.require(
+							"/assets/vuna_transport/js/return_pickup_assignment.js"
+						);
+						return vuna_transport.return_pickups.show(frm);
+					}
 					const dialog = new frappe.ui.Dialog({
 						title: __("Assign Approved Return Pickup"),
 						fields: [
@@ -553,6 +555,28 @@ frappe.ui.form.on("Return Request", {
 	},
 
 	async get_items(frm) {
+		if (frm.doc.return_context === "Depot" ? !frm.doc.source_warehouse : !frm.doc.customer) {
+			frappe.msgprint(
+				frm.doc.return_context === "Depot"
+					? __("Select the pickup depot before getting items.")
+					: __("Select a customer before getting items.")
+			);
+			return;
+		}
+		const sources = frm.doc.source_documents || [];
+		const legacySource =
+			frm.doc.return_context === "Depot"
+				? frm.doc.source_stock_entry
+				: frm.doc.delivery_note || frm.doc.sales_invoice;
+		if (
+			(!sources.length && !legacySource) ||
+			sources.some((row) => !row.document_type || !row.source_document)
+		) {
+			frappe.msgprint(
+				__("Select a source document in each source row before getting items.")
+			);
+			return;
+		}
 		const { message: added } = await frm.call({
 			doc: frm.doc,
 			method: "get_items",
@@ -560,6 +584,7 @@ frappe.ui.form.on("Return Request", {
 			freeze_message: __("Loading returnable items..."),
 		});
 		frm.refresh_fields();
+		update_return_entry_controls(frm);
 		update_return_source_notice(frm);
 		frm.dirty();
 		frappe.show_alert({
@@ -699,6 +724,7 @@ frappe.ui.form.on("Return Request", {
 
 	company(frm) {
 		set_default_return_warehouse(frm);
+		update_return_entry_controls(frm);
 	},
 
 	async return_context(frm) {
@@ -714,8 +740,10 @@ frappe.ui.form.on("Return Request", {
 			frm.clear_table("source_documents");
 			frm.set_value("source_stock_entry", null);
 			frm.clear_table("items");
+			frm.refresh_field("source_documents");
 			frm.refresh_field("items");
 		}
+		update_return_entry_controls(frm);
 	},
 
 	source_stock_entry(frm) {
@@ -727,6 +755,7 @@ frappe.ui.form.on("Return Request", {
 	},
 
 	async customer(frm) {
+		update_return_entry_controls(frm);
 		const previous_customer = frm._return_request_customer;
 		frm._return_request_customer = frm.doc.customer;
 		if (
@@ -917,6 +946,26 @@ function update_return_source_notice(frm) {
 	);
 }
 
+function update_return_entry_controls(frm) {
+	const manual =
+		frm.doc.docstatus === 0 && !frm.doc.proof_of_delivery && !frm.doc.shipment_diversion;
+	frm.toggle_display("get_items", manual);
+	// Reset per-form grid flags when moving between submitted/proof-linked
+	// requests and manual drafts. Permissions still govern grid editability.
+	frm.set_df_property?.("source_documents", "read_only", !manual);
+	const sources = frm.fields_dict?.source_documents?.grid;
+	if (sources) {
+		sources.cannot_add_rows = !manual;
+		sources.cannot_delete_rows = !manual;
+		sources.refresh();
+	}
+	const items = frm.fields_dict?.items?.grid;
+	if (items) {
+		items.cannot_add_rows = true;
+		items.refresh();
+	}
+}
+
 async function set_default_return_warehouse(frm) {
 	if (!frm.is_new() || !frm.doc.company || frm.doc.return_warehouse) return;
 	const company = frm.doc.company;
@@ -945,6 +994,7 @@ async function set_default_return_warehouse(frm) {
 
 frappe.ui.form.on("Return Request Source", {
 	source_documents_add(frm, cdt, cdn) {
+		update_return_entry_controls(frm);
 		update_return_source_notice(frm);
 		frappe.model.set_value(
 			cdt,
@@ -954,22 +1004,51 @@ frappe.ui.form.on("Return Request Source", {
 		);
 	},
 	source_documents_remove(frm) {
+		update_return_entry_controls(frm);
 		update_return_source_notice(frm);
 	},
 	document_type(frm, cdt, cdn) {
+		update_return_entry_controls(frm);
 		frappe.model.set_value(cdt, cdn, {
 			source_document: null,
 			posting_date: null,
 			customer: null,
 			pickup_warehouse: null,
+			shipping_address: null,
+			pickup_address: null,
 		});
 	},
-	source_document(frm, cdt, cdn) {
-		frappe.model.set_value(cdt, cdn, {
+	async source_document(frm, cdt, cdn) {
+		update_return_entry_controls(frm);
+		const row = frappe.get_doc(cdt, cdn);
+		const reference = row.source_document;
+		const kind = row.document_type;
+		const customer = frm.doc.customer;
+		const company = frm.doc.company;
+		await frappe.model.set_value(cdt, cdn, {
 			posting_date: null,
 			customer: null,
 			pickup_warehouse: null,
+			shipping_address: null,
+			pickup_address: null,
 		});
+		if (!reference || !customer || !company || frm.doc.return_context === "Depot") return;
+		const { message } = await frappe.call({
+			type: "GET",
+			method: "vuna_transport.services.execution.return_pickup_address_service.get_source_pickup_details",
+			args: { document_type: kind, source_document: reference, customer, company },
+		});
+		if (
+			row.source_document === reference &&
+			row.document_type === kind &&
+			frm.doc.customer === customer &&
+			frm.doc.company === company &&
+			frm.doc.return_context !== "Depot"
+		)
+			await frappe.model.set_value(cdt, cdn, {
+				...message,
+				pickup_address: row.pickup_address || message.pickup_address,
+			});
 	},
 });
 

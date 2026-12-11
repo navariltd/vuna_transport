@@ -75,6 +75,9 @@ class ReturnRequest(Document):
 		return populate_source_items(self)
 
 	def before_update_after_submit(self):
+		from vuna_transport.services.execution.return_pickup_address_service import guard_approved_addresses
+
+		guard_approved_addresses(self)
 		from vuna_transport.services.execution.return_receipt_outcome_service import guard_history
 
 		guard_history(self)

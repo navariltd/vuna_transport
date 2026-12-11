@@ -92,6 +92,9 @@ def _refresh_sources(request, sources):
 		row.posting_date = source.get("posting_date")
 		row.customer = source.get("customer") if source.doctype != "Stock Entry" else None
 		row.pickup_warehouse = request.get("source_warehouse") if source.doctype == "Stock Entry" else None
+	from vuna_transport.services.execution.return_pickup_address_service import refresh_source_addresses
+
+	refresh_source_addresses(request, sources)
 
 
 def _set_legacy_source(request, sources):
@@ -209,26 +212,9 @@ def validate_source_draft(request):
 		from vuna_transport.services.execution.return_followup_service import restore_source_decisions
 
 		restore_source_decisions(request)
-		if request.return_context != "Depot":
-			addresses = {source.get("shipping_address_name") for source in sources}
-			if not request.get("pickup_address") and len(addresses) == 1:
-				request.pickup_address = next(iter(addresses))
-			if request.get("pickup_address"):
-				address = frappe.get_doc("Address", request.pickup_address)
-				require_document_permission(address, "read")
-				if not any(
-					row.link_doctype == "Customer" and row.link_name == request.customer
-					for row in address.links
-				):
-					frappe.throw(_("The pickup address must be linked to the Return Request customer."))
-			if (
-				request.docstatus == 1
-				and request.get("transport_arranged_by") == "Company"
-				and not request.get("pickup_address")
-			):
-				frappe.throw(
-					_("Confirm the Customer Pickup Address before submitting a multi-source company pickup.")
-				)
+	from vuna_transport.services.execution.return_pickup_address_service import validate_pickup_locations
+
+	validate_pickup_locations(request)
 	if len(sources) > 1:
 		refresh_document_index(request)
 		if request.docstatus != 0:
@@ -242,6 +228,10 @@ def prepare_single_source_submission(request):
 	sources = resolve_source_documents(request, lock=True)
 	_source_rows(request, sources)
 	_set_legacy_source(request, sources)
+	_refresh_sources(request, sources)
+	from vuna_transport.services.execution.return_pickup_address_service import validate_pickup_locations
+
+	validate_pickup_locations(request)
 
 
 def _default_quantity_uom(values):

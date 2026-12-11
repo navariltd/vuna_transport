@@ -160,6 +160,16 @@ def build_legacy_reference_metadata(request):
 					"posting_date": source.get("posting_date"),
 					"customer": source.get("customer") if key[0] != "Stock Entry" else None,
 					"pickup_warehouse": request.get("source_warehouse") if key[0] == "Stock Entry" else None,
+					"shipping_address": source.get("shipping_address_name")
+					if key[0] != "Stock Entry"
+					else None,
+					"pickup_address": (
+						request.get("pickup_address")
+						or request.get("delivery_address")
+						or source.get("shipping_address_name")
+					)
+					if key[0] != "Stock Entry"
+					else None,
 				}
 			)
 			field = {
@@ -261,6 +271,10 @@ def apply_legacy_reference_metadata(request):
 		for values_row in values:
 			row = existing.get(tuple(values_row.get(key) for key in keys))
 			if row:
+				if field == "source_documents":
+					for address_field in ("shipping_address", "pickup_address"):
+						if row.get(address_field):
+							values_row[address_field] = row.get(address_field)
 				row.update(values_row)
 			request.append(field, row or values_row)
 	for row in request.items:

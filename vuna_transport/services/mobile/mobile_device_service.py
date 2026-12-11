@@ -1020,6 +1020,8 @@ def _attach_transport_tasks(trip, stops):
 			or "Depot"
 		)
 		customer_tasks = [task for task in stop["tasks"] if task.task_type == "Customer Delivery"]
+		if not stop.get("delivery_note") and any(task.task_type == "Return Pickup" for task in stop["tasks"]):
+			stop["can_complete_delivery"] = False
 		if customer_tasks:
 			stop["can_complete_delivery"] = bool(getattr(trip, "vuna_actual_start", None)) and any(
 				task.status not in TERMINAL_TASK_STATUSES for task in customer_tasks
