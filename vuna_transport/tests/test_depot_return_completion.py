@@ -298,6 +298,31 @@ class TestManualDepotApproval(unittest.TestCase):
 		self.framework.db.get_value.assert_any_call("Stock Entry", "STE-1", "name", for_update=True)
 		self.assertEqual((self.row.uom, self.row.conversion_factor), ("Carton", 10))
 
+	def test_legacy_depot_request_cannot_duplicate_a_source_batch_in_another_uom(self):
+		self.request.items.append(
+			Row(
+				stock_entry_detail="SED-1",
+				item_code="MILK",
+				batch_no="B1",
+				serial_no="",
+				requested_return_qty=1,
+				uom="Pcs",
+			)
+		)
+		with self.assertRaises(ValueError):
+			manual.validate_manual_depot_return(self.request)
+		self.framework.throw.assert_called_once_with(
+			"Each source item/batch can appear only once. Change the quantity on the existing return row."
+		)
+
+	def test_legacy_depot_request_rejects_an_item_not_on_its_source_row(self):
+		self.row.item_code = "UNRELATED"
+		with self.assertRaises(ValueError):
+			manual.validate_manual_depot_return(self.request)
+		self.framework.throw.assert_called_once_with(
+			"Select a valid received item/batch and a positive return quantity."
+		)
+
 	def test_other_requests_reserve_original_receipt_quantity(self):
 		self.framework.qb.from_.return_value.join.return_value.on.return_value.select.return_value.where.return_value.for_update.return_value.run.return_value = [
 			frappe._dict(

@@ -49,8 +49,9 @@ def _source_rows(request, sources):
 	for source in sources:
 		field = SOURCE_FIELDS[source.doctype]
 		for original in source.items:
-			owners[(field, original.name)] = source
+			owners[(field, original.name)] = (source, original)
 	groups = {(source.doctype, source.name): [] for source in sources}
+	seen = set()
 	for row in request.items:
 		if row.get("source_pod_item"):
 			frappe.throw(_("Manual returns cannot include proof-linked collection items."))
@@ -59,7 +60,19 @@ def _source_rows(request, sources):
 			frappe.throw(
 				_("Each return item must belong to one selected source document. Remove stale items first.")
 			)
-		source = owners[links[0]]
+		source, original = owners[links[0]]
+		key = (*links[0], (row.get("batch_no") or "") if source.doctype == "Stock Entry" else "")
+		if key in seen:
+			frappe.throw(
+				_(
+					"Each source item/batch can appear only once. Change the quantity on the existing return row."
+				)
+			)
+		seen.add(key)
+		if row.get("item_code") and row.item_code != original.item_code:
+			frappe.throw(
+				_("Return item {0} does not match its original source document item.").format(row.item_code)
+			)
 		row.source_document_type, row.source_document, row.source_item = (
 			source.doctype,
 			source.name,

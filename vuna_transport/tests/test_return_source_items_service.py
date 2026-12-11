@@ -177,6 +177,32 @@ class TestReturnSourceItems(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError, "one selected source"):
 			self.populate()
 
+	def test_duplicate_customer_source_row_is_rejected_even_with_another_uom_or_batch(self):
+		self.populate()
+		self.request.items.append(Row(**vars(self.request.items[0])))
+		self.request.items[-1].uom = "Pcs"
+		self.request.items[-1].batch_no = "OTHER"
+		with self.assertRaisesRegex(ValueError, "appear only once"):
+			self.populate()
+
+	def test_real_source_reference_cannot_be_used_for_an_unrelated_item(self):
+		self.populate()
+		self.request.items[0].item_code = "UNRELATED"
+		with self.assertRaisesRegex(ValueError, "does not match its original"):
+			self.populate()
+
+	def test_same_depot_source_batch_cannot_be_duplicated_but_distinct_batches_are_valid(self):
+		stock = self.source("STE", "Stock Entry")
+		self.request.items = [
+			Row(stock_entry_detail="STE-ITEM", item_code="MILK", batch_no="B1"),
+			Row(stock_entry_detail="STE-ITEM", item_code="MILK", batch_no="B2"),
+		]
+		groups = service._source_rows(self.request, [stock])
+		self.assertEqual(len(groups[("Stock Entry", "STE")]), 2)
+		self.request.items[-1].batch_no = "B1"
+		with self.assertRaisesRegex(ValueError, "appear only once"):
+			service._source_rows(self.request, [stock])
+
 	def test_proof_and_submitted_documents_cannot_get_items(self):
 		for values in ({"docstatus": 1}, {"proof_of_delivery": "POD"}, {"shipment_diversion": "SD"}):
 			with self.subTest(values=values):
