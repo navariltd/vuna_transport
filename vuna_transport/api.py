@@ -275,6 +275,24 @@ def get_mobile_offline_work(installation_id: str, device_identifier: str | None 
 
 
 @frappe.whitelist()
+def get_mobile_driver_proofs(
+	installation_id: str, device_identifier: str | None = None, limit: int = 50, start: int = 0
+):
+	from vuna_transport.services.mobile.mobile_proof_history_service import (
+		get_mobile_driver_proofs as history,
+	)
+
+	return history(installation_id, device_identifier, limit, start)
+
+
+@frappe.whitelist()
+def get_mobile_driver_proof(installation_id: str, proof_name: str, device_identifier: str | None = None):
+	from vuna_transport.services.mobile.mobile_proof_history_service import get_mobile_driver_proof as detail
+
+	return detail(installation_id, proof_name, device_identifier)
+
+
+@frappe.whitelist()
 def get_mobile_delivery_trip_details(
 	installation_id: str, trip_name: str, device_identifier: str | None = None
 ):
