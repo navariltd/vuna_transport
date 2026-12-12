@@ -65,6 +65,14 @@ function apply_return_action_context(frm) {
 	if (!allowed("pickup")) remove(["Assign Pickup to Delivery Trip"], "Actions");
 	if (!allowed("divert")) remove(["Divert Shipment"], "Create");
 	if (!allowed("plan")) remove(["Transport Demand", "Plan Depot Pickup"], "Create");
+	remove(["Proof of Collection"], "Create");
+	if (allowed("collect") && context.collection_tasks?.length) {
+		frm.add_custom_button(
+			__("Proof of Collection"),
+			() => create_return_collection_proof(frm, context.collection_tasks),
+			__("Create")
+		);
+	}
 	remove(
 		[
 			"Sales Return",
@@ -114,6 +122,47 @@ function apply_return_action_context(frm) {
 			context.notices.map((text) => frappe.utils.escape_html(text)).join("<br>"),
 			"yellow"
 		);
+}
+
+function create_return_collection_proof(frm, tasks) {
+	if (frm.is_dirty()) return frappe.msgprint(__("Save your changes first."));
+	const open = (name) => {
+		if (frm.is_dirty()) return frappe.msgprint(__("Save your changes first."));
+		if (!tasks.some((task) => task.name === name))
+			return frappe.msgprint(__("Select an available pickup."));
+		return frappe.model.open_mapped_doc({
+			method: "vuna_transport.services.execution.transfer_proof_service.make_transfer_proof",
+			source_name: name,
+		});
+	};
+	if (tasks.length === 1) return open(tasks[0].name);
+	const dialog = new frappe.ui.Dialog({
+		title: __("Select Pickup"),
+		fields: [
+			{
+				fieldname: "pickup_task",
+				fieldtype: "Select",
+				label: __("Pickup"),
+				reqd: 1,
+				options: tasks.map((task) => ({
+					value: task.name,
+					label: __("{0} · Stop {1} · {2}", [
+						task.delivery_trip,
+						task.sequence || task.delivery_stop,
+						task.address || task.name,
+					]),
+				})),
+			},
+		],
+		primary_action_label: __("Create Proof of Collection"),
+		primary_action: ({ pickup_task }) => {
+			if (!tasks.some((task) => task.name === pickup_task))
+				return frappe.msgprint(__("Select an available pickup."));
+			dialog.hide();
+			return open(pickup_task);
+		},
+	});
+	dialog.show();
 }
 
 function update_pickup_assignment_action(dialog) {

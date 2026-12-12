@@ -111,6 +111,118 @@ class TestReturnActions(unittest.TestCase):
 	def context(self):
 		return service.get_return_action_context(self.request)
 
+	def collection_task(self, name="TASK-1", **values):
+		fields = dict(
+			doctype="Transport Trip Task",
+			name=name,
+			return_request=self.request.name,
+			task_type="Return Pickup",
+			status="Ready",
+			company=self.request.company,
+			delivery_trip="TRIP-1",
+			delivery_stop="STOP-1",
+			sequence=1,
+			address="Pickup Address",
+			has_permission=Mock(return_value=True),
+		)
+		fields.update(values)
+		return Row(**fields)
+
+	def setup_collection(self):
+		self.tasks = [self.collection_task()]
+		self.trip = Row(
+			name="TRIP-1",
+			docstatus=1,
+			status="In Transit",
+			company=self.request.company,
+			vuna_actual_start="2026-12-12 08:00:00",
+			vuna_actual_completion=None,
+			has_permission=Mock(return_value=True),
+		)
+		self.framework.get_doc.return_value = self.trip
+		self.framework.db.exists.return_value = None
+
+	def test_collection_shortcut_offers_started_pickup_and_uses_the_task_identity(self):
+		self.setup_collection()
+		context = self.context()
+		self.assertTrue(context["actions"]["collect"]["allowed"])
+		self.assertEqual(
+			context["collection_tasks"],
+			[
+				{
+					"name": "TASK-1",
+					"delivery_trip": "TRIP-1",
+					"delivery_stop": "STOP-1",
+					"sequence": 1,
+					"address": "Pickup Address",
+				}
+			],
+		)
+		self.framework.db.exists.assert_any_call(
+			"Proof of Delivery", {"transport_trip_task": "TASK-1", "docstatus": ["!=", 2]}
+		)
+
+	def test_collection_shortcut_hides_unstarted_finished_or_unreadable_trips(self):
+		self.setup_collection()
+		for values in (
+			{"vuna_actual_start": None},
+			{"docstatus": 0},
+			{"docstatus": 2},
+			{"status": "Completed"},
+			{"status": "Cancelled"},
+			{"vuna_actual_completion": "2026-12-12 09:00:00"},
+			{"company": "Other Company"},
+			{"has_permission": Mock(return_value=False)},
+		):
+			with self.subTest(values=values):
+				original = {key: self.trip.get(key) for key in values}
+				self.trip.update(values)
+				self.assertFalse(self.context()["actions"]["collect"]["allowed"])
+				self.trip.update(original)
+
+	def test_collection_shortcut_does_not_offer_duplicate_proofs_or_terminal_tasks(self):
+		self.setup_collection()
+		self.framework.db.exists.return_value = "EXISTING-DRAFT-OR-SUBMITTED-POD"
+		self.assertFalse(self.context()["actions"]["collect"]["allowed"])
+		self.framework.db.exists.return_value = None
+		for status in ("Completed", "Completed with Variance", "Failed", "Cancelled", "Planned"):
+			self.tasks[0].status = status
+			self.assertFalse(self.context()["actions"]["collect"]["allowed"])
+
+	def test_collection_shortcut_respects_document_and_creation_permissions(self):
+		self.setup_collection()
+		self.framework.has_permission.side_effect = lambda kind, permission: kind != "Proof of Delivery"
+		self.assertFalse(self.context()["actions"]["collect"]["allowed"])
+		self.framework.has_permission.side_effect = None
+		self.framework.has_permission.return_value = True
+		self.tasks[0].has_permission.return_value = False
+		self.assertFalse(self.context()["actions"]["collect"]["allowed"])
+		self.tasks[0].has_permission.return_value = True
+		self.request.has_permission.return_value = False
+		self.assertFalse(self.context()["actions"]["collect"]["allowed"])
+
+	def test_collection_shortcut_supports_planned_depot_pickups_and_excludes_other_requests(self):
+		self.setup_collection()
+		self.request.return_context = "Depot"
+		self.demands = [
+			Row(doctype="Transport Demand", name="TD-1", docstatus=1, has_permission=Mock(return_value=True))
+		]
+		self.tasks = [self.collection_task(return_request=None, transport_demand="TD-1")]
+		self.assertTrue(self.context()["actions"]["collect"]["allowed"])
+		self.tasks[0].return_request = "OTHER-RR"
+		self.assertFalse(self.context()["actions"]["collect"]["allowed"])
+		self.tasks[0].return_request = None
+		self.tasks[0].transport_demand = "OTHER-DEMAND"
+		self.assertFalse(self.context()["actions"]["collect"]["allowed"])
+
+	def test_collection_shortcut_lists_multiple_tasks_once_in_stop_order(self):
+		self.setup_collection()
+		self.demands = [
+			Row(doctype="Transport Demand", name="TD-1", docstatus=1, has_permission=Mock(return_value=True))
+		]
+		self.tasks = [self.collection_task("TASK-2", sequence=2), self.collection_task()]
+		self.assertEqual([row["name"] for row in self.context()["collection_tasks"]], ["TASK-1", "TASK-2"])
+
 	def test_full_receipt_hides_new_returns_and_receipt_decisions_but_retains_open_link(self):
 		self.documents = [self.doc()]
 		context = self.context()

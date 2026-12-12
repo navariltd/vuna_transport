@@ -75,6 +75,74 @@ def _related(kind, filters):
 	return [frappe.get_doc(kind, name) for name in frappe.get_all(kind, filters=filters, pluck="name")]
 
 
+def _collection_tasks(request, tasks, demands):
+	"""Offer new proofs only; existing proofs remain in Connections."""
+	from vuna_transport.services.execution.direct_return_pickup_service import TERMINAL
+
+	demand_names = {doc.name for doc in demands if doc.get("docstatus") == 1}
+	candidates = list(tasks)
+	if demand_names:
+		candidates.extend(
+			_related(
+				"Transport Trip Task",
+				{
+					"transport_demand": ["in", sorted(demand_names)],
+					"task_type": "Return Pickup",
+					"status": ["not in", list(TERMINAL)],
+				},
+			)
+		)
+	options, seen, trips = [], set(), {}
+	for task in candidates:
+		if (
+			task.name in seen
+			or task.get("task_type") != "Return Pickup"
+			or task.status != "Ready"
+			or task.get("confirmation_method") == "Warehouse Receipt"
+			or task.get("company") != request.company
+			or not task.has_permission("read")
+		):
+			continue
+		seen.add(task.name)
+		if task.get("return_request") != request.name and not (
+			not task.get("return_request") and task.get("transport_demand") in demand_names
+		):
+			continue
+		trip_name = task.get("delivery_trip")
+		if not trip_name:
+			continue
+		if trip_name not in trips:
+			trips[trip_name] = frappe.get_doc("Delivery Trip", trip_name)
+		trip = trips[trip_name]
+		if (
+			trip.docstatus != 1
+			or trip.company != request.company
+			or trip.status in ("Completed", "Cancelled")
+			or not trip.get("vuna_actual_start")
+			or trip.get("vuna_actual_completion")
+			or not trip.has_permission("read")
+		):
+			continue
+		if frappe.db.exists(
+			"Proof of Delivery",
+			{
+				"transport_trip_task": task.name,
+				"docstatus": ["!=", 2],
+			},
+		):
+			continue
+		options.append(
+			{
+				"name": task.name,
+				"delivery_trip": trip.name,
+				"delivery_stop": task.get("delivery_stop"),
+				"sequence": task.get("sequence"),
+				"address": task.get("address"),
+			}
+		)
+	return sorted(options, key=lambda row: (row["delivery_trip"], row["sequence"] or 0, row["name"]))
+
+
 def get_return_action_context(request):
 	"""Return hints only. Mutating endpoints still authorize and revalidate under lock."""
 	from vuna_transport.services.execution.direct_return_pickup_service import TERMINAL
@@ -96,7 +164,7 @@ def get_return_action_context(request):
 	active = request.docstatus == 1 and request.status not in ("Closed", "Cancelled", "Resolved")
 	write = request.has_permission("write")
 	if request.docstatus != 1:
-		for key in ("record", "review", "receive", "inspect", "pickup", "divert", "plan"):
+		for key in ("record", "review", "receive", "inspect", "pickup", "collect", "divert", "plan"):
 			available(key, False)
 		return result
 	open_request = request.status not in ("Closed", "Cancelled")
@@ -281,6 +349,12 @@ def get_return_action_context(request):
 	existing["pickups"] = [link for doc in tasks if (link := _readable(doc))]
 	existing["demands"] = [link for doc in demands if (link := _readable(doc))]
 	existing["diversions"] = [link for doc in diversions if (link := _readable(doc))]
+	result["collection_tasks"] = (
+		_collection_tasks(request, tasks, demands)
+		if active and write and _can_create("Proof of Delivery")
+		else []
+	)
+	available("collect", bool(result["collection_tasks"]))
 	roles = set(frappe.get_roles())
 	manager = bool(roles & {"System Manager", "Stock Manager", "Transport Manager"})
 	result["review_outcomes"] = {}

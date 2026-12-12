@@ -309,6 +309,114 @@ test("setup explanations are escaped and unavailable actions remain hidden", () 
   assert.equal(f.buttons.has("Record Receipt Outcomes"), false);
 });
 
+function collectionFixture(tasks, allowed = true) {
+  const f = fixture();
+  const mapped = [],
+    dialogs = [],
+    messages = [];
+  Object.assign(f.frm.doc, {
+    name: "RR-1",
+    docstatus: 1,
+    status: "Awaiting Pickup",
+    return_context: "Customer",
+    source_documents: [{}, {}],
+    items: [{ item_code: "MILK" }],
+    __onload: {
+      return_actions: {
+        actions: { collect: { allowed } },
+        collection_tasks: tasks,
+        document_workflow: true,
+        notices: [],
+      },
+    },
+  });
+  f.context.frappe.model.open_mapped_doc = (options) => mapped.push(options);
+  f.context.frappe.msgprint = (message) => messages.push(message);
+  f.context.frappe.ui.Dialog = class {
+    constructor(options) {
+      this.options = options;
+      dialogs.push(this);
+    }
+    show() {
+      this.shown = true;
+    }
+    hide() {
+      this.hidden = true;
+    }
+  };
+  f.handlers.refresh(f.frm);
+  return { ...f, mapped, dialogs, messages };
+}
+const pickupTask = (name, sequence = 1) => ({
+  name,
+  sequence,
+  delivery_trip: "TRIP-1",
+  delivery_stop: `STOP-${sequence}`,
+  address: `Address ${sequence}`,
+});
+
+test("one eligible pickup opens the existing mapped proof workflow directly from Create", () => {
+  const f = collectionFixture([pickupTask("TASK-1")]);
+  assert.equal(f.buttonGroups.get("Proof of Collection"), "Create");
+  f.buttons.get("Proof of Collection")();
+  assert.equal(f.dialogs.length, 0);
+  assert.equal(f.mapped.length, 1);
+  assert.equal(
+    f.mapped[0].method,
+    "vuna_transport.services.execution.transfer_proof_service.make_transfer_proof"
+  );
+  assert.equal(f.mapped[0].source_name, "TASK-1");
+  assert.equal(
+    f.mapped[0].frm,
+    undefined,
+    "Return Request must not replace the pickup task as mapper source"
+  );
+});
+
+test("multiple pickups require a choice and never send a task outside the offered assignments", () => {
+  const f = collectionFixture([pickupTask("TASK-1"), pickupTask("TASK-2", 2)]);
+  f.buttons.get("Proof of Collection")();
+  assert.equal(f.mapped.length, 0);
+  const dialog = f.dialogs[0];
+  assert.ok(dialog.shown);
+  assert.equal(dialog.options.fields[0].reqd, 1);
+  assert.deepEqual(
+    Array.from(dialog.options.fields[0].options, (row) => row.value),
+    ["TASK-1", "TASK-2"]
+  );
+  dialog.options.primary_action({ pickup_task: "OTHER-TASK" });
+  assert.equal(f.mapped.length, 0);
+  assert.equal(dialog.hidden, undefined);
+  dialog.options.primary_action({ pickup_task: "TASK-2" });
+  assert.equal(f.mapped[0].source_name, "TASK-2");
+  assert.ok(dialog.hidden);
+});
+
+test("proof convenience action stays hidden without eligible work or server permission", () => {
+  for (const [tasks, allowed] of [
+    [[], true],
+    [[pickupTask("TASK-1")], false],
+  ]) {
+    const f = collectionFixture(tasks, allowed);
+    assert.equal(f.buttons.has("Proof of Collection"), false);
+    assert.equal(f.mapped.length, 0);
+  }
+});
+
+test("unsaved Return Request changes block mapping, including changes while the picker is open", () => {
+  const f = collectionFixture([pickupTask("TASK-1"), pickupTask("TASK-2", 2)]);
+  f.frm.is_dirty = () => true;
+  f.buttons.get("Proof of Collection")();
+  assert.equal(f.dialogs.length, 0);
+  assert.equal(f.mapped.length, 0);
+  f.frm.is_dirty = () => false;
+  f.buttons.get("Proof of Collection")();
+  f.frm.is_dirty = () => true;
+  f.dialogs[0].options.primary_action({ pickup_task: "TASK-1" });
+  assert.equal(f.mapped.length, 0);
+  assert.ok(f.messages.includes("Save your changes first."));
+});
+
 test("switching either return origin clears source state before refresh and preserves shared details", async () => {
   for (const origin of ["Customer", "Depot"]) {
     const { frm, handlers } = fixture();
