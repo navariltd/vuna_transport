@@ -259,7 +259,7 @@ class TestReturnActions(unittest.TestCase):
 		)
 		self.assertTrue(self.context()["actions"]["receive"]["allowed"])
 
-	def test_accepted_decisions_not_requested_quantity_control_new_receipts(self):
+	def test_historical_decisions_do_not_cap_new_receipts(self):
 		self.request.receipt_outcomes = [
 			Row(
 				name="OUT-1",
@@ -271,9 +271,15 @@ class TestReturnActions(unittest.TestCase):
 			)
 		]
 		self.documents = [self.doc(stock=72)]
-		self.assertFalse(self.context()["actions"]["receive"]["allowed"])
+		self.assertTrue(self.context()["actions"]["receive"]["allowed"])
 		self.assertFalse(self.context()["actions"]["record"]["allowed"])
-		self.assertTrue(self.context()["actions"]["review"]["allowed"])
+		self.assertFalse(self.context()["actions"]["review"]["allowed"])
+		# Removing decisions must not let the warehouse receive more than the
+		# driver confirmed collecting, or receive that same stock twice.
+		self.collected.return_value = {"RRI-1": 72}
+		self.assertFalse(self.context()["actions"]["receive"]["allowed"])
+		self.collected.return_value = {"RRI-1": 120}
+		self.assertTrue(self.context()["actions"]["receive"]["allowed"])
 
 	def test_existing_inspection_replaces_creation_until_another_receipt_needs_inspection(self):
 		self.documents = [self.doc()]
@@ -372,7 +378,7 @@ class TestReturnActions(unittest.TestCase):
 		self.assertFalse(context["actions"]["inspect"]["allowed"])
 		self.assertEqual(context["existing"]["returns"][0]["name"], "RETURN-1")
 
-	def test_dispatcher_cannot_review_committed_receipts_but_manager_can_resolve_refusals(self):
+	def test_retired_reviews_are_unavailable_for_dispatchers_and_managers(self):
 		self.request.receipt_outcomes = [
 			Row(
 				name="OUT-1",
@@ -387,8 +393,8 @@ class TestReturnActions(unittest.TestCase):
 		self.framework.get_roles.return_value = ["Transport Dispatcher"]
 		context = self.context()
 		self.assertFalse(context["actions"]["review"]["allowed"])
-		self.assertEqual(context["review_outcomes"]["OUT-1"], [])
+		self.assertEqual(context["review_outcomes"], {})
 		self.framework.get_roles.return_value = ["Transport Manager"]
 		context = self.context()
-		self.assertTrue(context["actions"]["review"]["allowed"])
-		self.assertEqual(context["review_outcomes"]["OUT-1"], ["Return Declined", "Re-presented for Receipt"])
+		self.assertFalse(context["actions"]["review"]["allowed"])
+		self.assertEqual(context["review_outcomes"], {})

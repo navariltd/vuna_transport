@@ -146,8 +146,6 @@ class ReturnRequest(Document):
 			automatically_create_from_source(self)
 
 	def before_cancel(self):
-		if any(row.status != "Cancelled" for row in self.get("receipt_outcomes") or []):
-			frappe.throw(_("Cancel the receipt outcomes before cancelling this Return Request."))
 		from vuna_transport.services.execution.multi_source_return_service import (
 			guard_request_cancellation,
 			uses_document_workflow,

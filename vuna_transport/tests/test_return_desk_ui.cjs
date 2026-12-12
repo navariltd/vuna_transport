@@ -112,7 +112,7 @@ function fixture() {
   };
 }
 
-test("receipt recording is in the primary Create menu after Actions, including multi-source refresh", () => {
+test("Sales Return stays in the primary Create menu after Actions without receipt recording", () => {
   for (const multi of [false, true]) {
     const f = fixture();
     Object.assign(f.frm.doc, {
@@ -125,6 +125,17 @@ test("receipt recording is in the primary Create menu after Actions, including m
       delivery_note: "DN-1",
       items: [{ item_code: "MILK" }],
       source_documents: multi ? [{}, {}] : [{}],
+      __onload: {
+        return_actions: {
+          actions: {
+            receive: { allowed: true },
+            pickup: { allowed: true },
+            record: { allowed: true },
+          },
+          document_workflow: true,
+          notices: [],
+        },
+      },
     });
     f.frm.is_new = () => false;
     let triggered;
@@ -132,11 +143,12 @@ test("receipt recording is in the primary Create menu after Actions, including m
       triggered = name;
     };
     f.handlers.refresh(f.frm);
-    assert.equal(f.buttonGroups.get("Record Receipt Outcomes"), "Create");
+    assert.equal(f.buttonGroups.get("Sales Return"), "Create");
+    assert.equal(f.buttons.has("Record Receipt Outcomes"), false);
     assert.ok(f.primaryGroups.has("Create"));
     assert.deepEqual(f.groups, ["Actions", "Create"]);
-    f.buttons.get("Record Receipt Outcomes")();
-    assert.equal(triggered, "record_receipt_outcome");
+    f.buttons.get("Sales Return")();
+    assert.equal(triggered, "create_return_documents");
   }
 });
 
@@ -188,7 +200,7 @@ test("receipt recording is unavailable for draft, depot, closed, diversion and r
   }
 });
 
-test("reverse-linked diversions hide receipt recording while ordinary customer returns retain it", () => {
+test("receipt recording stays retired for ordinary and diverted returns", () => {
   for (const diverted of [true, false]) {
     const f = fixture();
     Object.assign(f.frm.doc, {
@@ -202,7 +214,7 @@ test("reverse-linked diversions hide receipt recording while ordinary customer r
       __onload: { has_receipt_diversion: diverted },
     });
     f.handlers.refresh(f.frm);
-    assert.equal(f.buttons.has("Record Receipt Outcomes"), !diverted);
+    assert.equal(f.buttons.has("Record Receipt Outcomes"), false);
   }
 });
 

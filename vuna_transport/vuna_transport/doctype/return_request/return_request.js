@@ -28,24 +28,6 @@ function add_shipment_diversion_action(frm) {
 	);
 }
 
-function add_return_receipt_action(frm) {
-	if (
-		frm.doc.docstatus !== 1 ||
-		frm.doc.return_context === "Depot" ||
-		frm.doc.shipment_diversion ||
-		frm.doc.__onload?.has_receipt_diversion ||
-		["Closed", "Cancelled"].includes(frm.doc.status) ||
-		!frm.perm?.[0]?.write ||
-		!frm.doc.items?.length
-	)
-		return;
-	frm.add_custom_button(
-		__("Record Receipt Outcomes"),
-		() => frm.trigger("record_receipt_outcome"),
-		__("Create")
-	);
-}
-
 function style_return_create_menu(frm) {
 	apply_return_action_context(frm);
 	const create = frm.page.get_inner_group_button?.(__("Create"));
@@ -61,7 +43,7 @@ function apply_return_action_context(frm) {
 	const allowed = (key) => !!context.actions[key]?.allowed;
 	const remove = (labels, group) =>
 		labels.forEach((label) => frm.remove_custom_button(__(label), __(group)));
-	if (!allowed("record")) remove(["Record Receipt Outcomes"], "Create");
+	remove(["Record Receipt Outcomes"], "Create");
 	if (!allowed("pickup")) remove(["Assign Pickup to Delivery Trip"], "Actions");
 	if (!allowed("divert")) remove(["Divert Shipment"], "Create");
 	if (!allowed("plan")) remove(["Transport Demand", "Plan Depot Pickup"], "Create");
@@ -116,7 +98,6 @@ function apply_return_action_context(frm) {
 		"create_return_inspections",
 		allowed("inspect") && context.document_workflow
 	);
-	frm.toggle_display("review_receipt_outcome", allowed("review"));
 	if (context.notices.length)
 		frm.set_intro(
 			context.notices.map((text) => frappe.utils.escape_html(text)).join("<br>"),
@@ -239,16 +220,6 @@ async function load_pickup_assignment_stops(dialog, request_name) {
 }
 
 frappe.ui.form.on("Return Request", {
-	async record_receipt_outcome(frm) {
-		await frappe.require("/assets/vuna_transport/js/return_receipt_outcomes.js");
-		return vuna_transport.return_receipts.record(frm);
-	},
-
-	async review_receipt_outcome(frm) {
-		await frappe.require("/assets/vuna_transport/js/return_receipt_outcomes.js");
-		return vuna_transport.return_receipts.review(frm);
-	},
-
 	onload(frm) {
 		frm._return_request_customer = frm.doc.customer;
 	},
@@ -413,7 +384,6 @@ frappe.ui.form.on("Return Request", {
 				frm.toggle_display(field, false);
 		}
 		if ((frm.doc.source_documents || []).length <= 1) add_shipment_diversion_action(frm);
-		add_return_receipt_action(frm);
 		if (
 			frm.doc.docstatus === 1 &&
 			frm.perm?.[0]?.write &&

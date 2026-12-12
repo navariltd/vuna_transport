@@ -261,19 +261,7 @@ def source_returned_rows(request, key):
 	rows = [
 		row for row in request.items if (row.get("source_document_type"), row.get("source_document")) == key
 	]
-	if not request.get("receipt_outcomes"):
-		return rows
-	from copy import copy
-
-	from vuna_transport.services.execution.return_receipt_outcome_service import totals
-
-	decisions = totals(request)
-	result = []
-	for row in rows:
-		view = copy(row)
-		view.requested_return_qty = max(flt(row.requested_return_qty) - decisions[row.name]["declined"], 0)
-		result.append(view)
-	return result
+	return rows
 
 
 def collection_stock(request):
@@ -360,10 +348,6 @@ def source_commercial_complete(request, selected):
 	decision = selected.get("commercial_resolution")
 	if not source_complete(request, key):
 		return False
-	if request.get("receipt_outcomes") and all(
-		not flt(row.requested_return_qty) for row in source_returned_rows(request, key)
-	):
-		return True  # A manager declined every item; no goods were received or credited.
 	if decision == "No Further Action":
 		return bool(
 			selected.get("resolution_remarks") and selected.get("resolved_by") and selected.get("resolved_on")

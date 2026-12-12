@@ -12,18 +12,12 @@ def pickup_stage(request, state, collected):
 		return {**state, "status": "Partially Received"}
 	if collected is None:
 		return state
-	declined = state.get("receipt_declined_by_item", {})
-	outstanding = [
-		row
-		for row in request.items
-		if max(flt(row.requested_return_qty) - flt(declined.get(row.name)), 0) > 1e-6
-	]
+	outstanding = [row for row in request.items if max(flt(row.requested_return_qty), 0) > 1e-6]
 	if not outstanding:
 		return state
 	if all(
 		flt(collected.get(row.name)) + 1e-6
-		>= max(flt(row.requested_return_qty) - flt(declined.get(row.name)), 0)
-		* (flt(row.get("conversion_factor")) or 1)
+		>= max(flt(row.requested_return_qty), 0) * (flt(row.get("conversion_factor")) or 1)
 		for row in outstanding
 	):
 		return state

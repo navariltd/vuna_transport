@@ -94,14 +94,17 @@ class TestReturnGoodsLocation(TestCase):
 		service.validate_goods_location(self.request)
 		self.request.append_custody_event.assert_not_called()
 
-	def test_receipt_decisions_and_terminal_status_lock_location(self):
-		for values in ({"receipt_outcomes": [Row(status="Recorded")]}, {"status": "Closed"}):
-			self.request.custody = "Still With Vehicle"
-			self.request.update(values)
-			self.persisted()
-			self.request.custody = "Left With Customer"
-			with self.assertRaisesRegex(ValueError, "cannot change after"):
-				service.validate_goods_location(self.request)
+	def test_legacy_receipt_history_does_not_lock_location_but_terminal_status_does(self):
+		self.request.receipt_outcomes = [Row(status="Recorded")]
+		self.request.custody = "Still With Vehicle"
+		self.persisted()
+		self.request.custody = "Left With Customer"
+		service.validate_goods_location(self.request)
+		self.request.status = "Closed"
+		self.persisted()
+		self.request.custody = "Still With Vehicle"
+		with self.assertRaisesRegex(ValueError, "cannot change after"):
+			service.validate_goods_location(self.request)
 
 	def test_manual_pickups_and_authoritative_depot_receipts_do_not_require_customer_confirmation(self):
 		for values in ({"proof_of_delivery": None}, {"proof_of_delivery": "POD", "return_context": "Depot"}):

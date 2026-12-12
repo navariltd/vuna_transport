@@ -8,9 +8,7 @@ from frappe.utils import flt
 
 from vuna_transport.services.execution.return_receipt_outcome_service import (
 	has_receipt_diversion,
-	receipt_stock_limit,
 	source_key,
-	totals,
 )
 from vuna_transport.services.shared.security_service import require_document_permission
 
@@ -223,7 +221,6 @@ def get_return_action_context(request):
 		open_request and write and missing_inspection and inspectable and _can_create("Return Inspection"),
 	)
 
-	decisions = totals(request)
 	collected = collection_stock(request)
 	warehouse_issue = _warehouse_issue(request)
 	item_setup = {
@@ -234,48 +231,9 @@ def get_return_action_context(request):
 		for row in request.items
 	}
 	disabled = any(item_setup[row.item_code].get("disabled") for row in request.items)
-	serialized = any(
-		row.get("serial_no") or item_setup[row.item_code].get("has_serial_no") for row in request.items
-	)
-	undecided = (
-		any(
-			flt(row.requested_return_qty)
-			- decisions[row.name]["received"]
-			- decisions[row.name]["open"]
-			- decisions[row.name]["declined"]
-			> 1e-6
-			and posted[source_key(row)] < flt(row.requested_return_qty) * flt(row.conversion_factor) - 1e-6
-			for row in request.items
-		)
-		if not depot
-		else False
-	)
 	diverted = has_receipt_diversion(request)
-	unique_sources = len({source_key(row) for row in request.items}) == len(request.items)
-	record_issue = warehouse_issue or (
-		_("Receipt outcomes are not available for serialized items.") if serialized else None
-	)
-	if not unique_sources and not record_issue:
-		record_issue = _("Receipt outcomes require one return row per original source item.")
-	available(
-		"record",
-		open_request
-		and write
-		and not depot
-		and not diverted
-		and undecided
-		and unique_sources
-		and not record_issue,
-		record_issue,
-	)
-	available(
-		"review",
-		open_request
-		and write
-		and not depot
-		and not diverted
-		and any(row.status != "Cancelled" for row in request.get("receipt_outcomes") or []),
-	)
+	available("record", False)
+	available("review", False)
 
 	ready = False
 	draft_sources = set()
@@ -294,9 +252,7 @@ def get_return_action_context(request):
 			continue
 		key = row.name if depot else source_key(row)
 		factor = flt(row.conversion_factor) or 1
-		limit = max(flt(row.requested_return_qty) - decisions[row.name]["declined"], 0) * factor
-		if not depot and (received_limit := receipt_stock_limit(request, row)) is not None:
-			limit = min(limit, received_limit)
+		limit = flt(row.requested_return_qty) * factor
 		if collected is not None:
 			limit = min(limit, flt(collected.get(row.name)))
 		if limit > committed[key] + 1e-6:
@@ -315,7 +271,7 @@ def get_return_action_context(request):
 		)
 	if docs and not depot and not result["document_workflow"]:
 		# The legacy single-source creator reopens its linked receipt; it cannot
-		# create an additional voucher. Receipt-outcome workflows can do so.
+		# create an additional voucher. The document workflow supports partial receipts.
 		available("receive", False)
 	result["vehicle_receipt"] = bool(
 		depot
@@ -356,30 +312,7 @@ def get_return_action_context(request):
 	)
 	available("collect", bool(result["collection_tasks"]))
 	roles = set(frappe.get_roles())
-	manager = bool(roles & {"System Manager", "Stock Manager", "Transport Manager"})
 	result["review_outcomes"] = {}
-	for outcome in request.get("receipt_outcomes") or []:
-		if outcome.status == "Cancelled":
-			continue
-		choices = []
-		if manager and flt(outcome.refused_qty) > 0 and not outcome.get("resolution"):
-			choices.extend(["Return Declined", "Re-presented for Receipt"])
-		if all(
-			committed[source_key(item)]
-			<= (
-				decisions[item.name]["received"]
-				- (flt(outcome.received_qty) if outcome.return_request_item == item.name else 0)
-			)
-			* flt(item.conversion_factor)
-			+ 1e-6
-			for item in request.items
-		):
-			choices.append("Cancel")
-		result["review_outcomes"][outcome.name] = choices
-	available(
-		"review",
-		open_request and write and not depot and not diverted and any(result["review_outcomes"].values()),
-	)
 	dispatcher = bool(
 		roles & {"System Manager", "Transport Manager", "Transport Dispatcher", "Transport Planner"}
 	)
@@ -408,8 +341,7 @@ def get_return_action_context(request):
 				posted[row.name if depot else source_key(row)],
 			)
 			+ 1e-6
-			< (flt(row.requested_return_qty) - decisions[row.name]["declined"])
-			* (flt(row.conversion_factor) or 1)
+			< flt(row.requested_return_qty) * (flt(row.conversion_factor) or 1)
 		)
 	]
 	remaining_pickup = bool(remaining_rows)
@@ -470,13 +402,11 @@ def get_return_action_context(request):
 		and request.get("proof_of_delivery")
 		and request.get("delivery_note")
 		and request.get("custody") == "Still With Vehicle"
-		and not request.get("receipt_outcomes")
 		and _can_create("Shipment Diversion"),
 	)
 	if active and write:
 		for reason in (
 			receive_issue if ready else None,
-			record_issue if undecided and not diverted else None,
 			(method_issue or address_issue)
 			if remaining_pickup
 			and not unplanned

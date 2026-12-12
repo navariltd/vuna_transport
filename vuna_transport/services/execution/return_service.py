@@ -357,9 +357,8 @@ def _get_source_sales_invoices(delivery_note):
 
 def get_return_request_state(request):
 	from vuna_transport.services.execution.return_progress_service import apply_pickup_stage
-	from vuna_transport.services.execution.return_receipt_outcome_service import apply_state
 
-	return apply_pickup_stage(request, apply_state(request, _base_return_request_state(request)))
+	return apply_pickup_stage(request, _base_return_request_state(request))
 
 
 def _base_return_request_state(request):
@@ -554,11 +553,8 @@ def _apply_return_state(request, state):
 	request.open_refused_qty = state.get("open_refused_qty", 0)
 	request.diverted_qty = state.get("diverted_qty", 0)
 	request.return_difference_qty = state["return_difference_qty"]
-	from vuna_transport.services.execution.return_receipt_outcome_service import totals
-
-	receipts = totals(request)
 	for row in request.items:
-		row.refused_qty = receipts[row.name]["refused"]
+		row.refused_qty = 0
 		row.received_qty = state["returned_by_item"].get(
 			row.name
 			if request.get("return_context") == "Depot"
@@ -569,7 +565,6 @@ def _apply_return_state(request, state):
 		row.remaining_qty = max(
 			flt(row.requested_return_qty)
 			- flt(row.received_qty)
-			- flt(state.get("receipt_declined_by_item", {}).get(row.name))
 			- (flt(row.diverted_qty) if request.get("return_context") == "Depot" else 0),
 			0,
 		)

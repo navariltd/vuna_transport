@@ -54,8 +54,6 @@ def location_locked(request):
 		return True
 	if request.get("return_context") == "Depot" or request.get("shipment_diversion"):
 		return True
-	if any(row.get("status") != "Cancelled" for row in request.get("receipt_outcomes") or []):
-		return True
 	if not request.get("name") or request.is_new():
 		return False
 	for kind, field in (

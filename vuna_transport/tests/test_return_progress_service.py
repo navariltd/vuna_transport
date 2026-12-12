@@ -40,9 +40,9 @@ class TestReturnProgress(TestCase):
 		self.assertEqual(self.stage({"A": 122}), "Partially Collected")
 		self.assertEqual(self.stage({"A": 120, "B": 2}), "Awaiting Sales Return")
 
-	def test_declined_quantities_do_not_leave_pickup_permanently_pending(self):
+	def test_legacy_declines_do_not_reduce_pickup_targets(self):
 		self.state["receipt_declined_by_item"] = {"A": 4, "B": 2}
-		self.assertEqual(self.stage({"A": 72}), "Awaiting Sales Return")
+		self.assertEqual(self.stage({"A": 72}), "Partially Collected")
 
 	def test_partial_receipt_is_not_misrepresented_as_complete(self):
 		self.state.update(returned_qty=4, return_difference_qty=8)
