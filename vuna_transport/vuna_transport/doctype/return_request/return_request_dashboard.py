@@ -10,7 +10,6 @@ def get_data():
 		# document names. Sales Returns carry this reverse link on Delivery Note.
 		"fieldname": "vuna_return_request",
 		"internal_links": {
-			"Proof of Delivery": "proof_of_delivery",
 			"Delivery Trip": "delivery_trip",
 			"Delivery Note": "return_stock_document",
 			"Quality Inspection": ["items", "quality_inspection"],
@@ -19,6 +18,9 @@ def get_data():
 			"Payment Entry": "refund_payment_entry",
 		},
 		"non_standard_fieldnames": {
+			# Original rejection/collection proofs and subsequent pickup proofs
+			# carry this backlink. A header-only internal link hides later pickups.
+			"Proof of Delivery": "return_request",
 			"Transport Trip Task": "return_request",
 			"Transport Demand": "source_document",
 			"Return Inspection": "return_request",
