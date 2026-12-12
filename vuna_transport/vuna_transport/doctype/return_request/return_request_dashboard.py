@@ -6,6 +6,7 @@ from frappe import _
 
 def get_data():
 	return {
+		"method": "vuna_transport.services.execution.return_connections_service.get_open_count",
 		# Enables Frappe's Connections client to fetch badge counts and resolved
 		# document names. Sales Returns carry this reverse link on Delivery Note.
 		"fieldname": "vuna_return_request",
