@@ -508,6 +508,9 @@ def assign_return_pickup(return_request: str, delivery_trip: str, delivery_stop:
 	task.set("items", items)
 	task.flags.from_trip_planner = True
 	task.insert(ignore_permissions=True)
+	from vuna_transport.services.execution.return_service import recalculate_return_request
+
+	recalculate_return_request(request.name)
 	request.add_comment(
 		"Info",
 		_("Pickup assigned to trip {0}, stop {1}, driver {2}.").format(trip.name, stop.idx, trip.driver),
@@ -544,6 +547,9 @@ def remove_return_pickup(task_name: str):
 	from vuna_transport.services.execution.trip_task_service import sync_task_execution
 
 	sync_task_execution(task)
+	from vuna_transport.services.execution.return_service import recalculate_return_request
+
+	recalculate_return_request(request.name)
 	request.add_comment("Info", _("Direct pickup assignment {0} removed.").format(task.name))
 	return task.name
 

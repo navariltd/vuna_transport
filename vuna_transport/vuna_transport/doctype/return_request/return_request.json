@@ -214,7 +214,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Status",
-   "options": "Draft\nAwaiting Receipt\nAwaiting Sales Return\nAwaiting Inspection\nAwaiting Disposition\nAwaiting Return Submission\nAwaiting Commercial Resolution\nResolved\nClosed\nCancelled",
+   "options": "Draft\nAwaiting Pickup\nPartially Collected\nPartially Received\nAwaiting Receipt\nAwaiting Sales Return\nAwaiting Inspection\nAwaiting Disposition\nAwaiting Return Submission\nAwaiting Commercial Resolution\nResolved\nClosed\nCancelled",
    "read_only": 1,
    "reqd": 1
   },
@@ -677,7 +677,7 @@
  "grid_page_length": 50,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-11 10:55:13.114054",
+ "modified": "2026-12-12 07:42:47.000000",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Return Request",
@@ -729,5 +729,19 @@
  "row_format": "Dynamic",
  "sort_field": "creation",
  "sort_order": "DESC",
- "states": []
+ "states": [
+  {"title": "Draft", "color": "Gray"},
+  {"title": "Awaiting Pickup", "color": "Orange"},
+  {"title": "Partially Collected", "color": "Orange"},
+  {"title": "Partially Received", "color": "Orange"},
+  {"title": "Awaiting Receipt", "color": "Blue"},
+  {"title": "Awaiting Sales Return", "color": "Blue"},
+  {"title": "Awaiting Return Submission", "color": "Orange"},
+  {"title": "Awaiting Inspection", "color": "Yellow"},
+  {"title": "Awaiting Disposition", "color": "Yellow"},
+  {"title": "Awaiting Commercial Resolution", "color": "Blue"},
+  {"title": "Resolved", "color": "Green"},
+  {"title": "Closed", "color": "Gray"},
+  {"title": "Cancelled", "color": "Red"}
+ ]
 }

@@ -482,6 +482,15 @@ def sync_task_plan(doc, method=None):
 	):
 		if name not in active:
 			frappe.delete_doc("Transport Trip Task", name, ignore_permissions=True)
+	from vuna_transport.services.execution.return_progress_service import refresh_pickup_requests
+
+	refresh_pickup_requests(
+		frappe.get_all(
+			"Transport Trip Task",
+			filters={"delivery_trip": doc.name},
+			fields=["return_request", "transport_demand"],
+		)
+	)
 
 
 def standard_stop_complete(stop, assigned, delivery_done):
@@ -509,6 +518,8 @@ def sync_task_execution(doc, method=None):
 			"status",
 			"shipment_diversion",
 			"dispatch_stock_entry",
+			"return_request",
+			"transport_demand",
 		],
 	)
 	if not tasks and is_task_trip(trip):
@@ -623,6 +634,9 @@ def sync_task_execution(doc, method=None):
 		values["vuna_actual_completion"] = None
 	frappe.db.set_value("Delivery Trip", trip_name, values, update_modified=False)
 	trip.status = status
+	from vuna_transport.services.execution.return_progress_service import refresh_pickup_requests
+
+	refresh_pickup_requests(tasks)
 	if not complete:
 		trip.vuna_actual_completion = None
 	if doc.doctype != "Delivery Trip" and trip.vuna_current_vehicle_allocation:
@@ -643,6 +657,15 @@ def cancel_tasks(doc, method=None):
 				"Transport Trip Task",
 				filters={"delivery_trip": doc.name, "direct_assignment": 1},
 				pluck="transport_demand",
+			)
+		)
+		from vuna_transport.services.execution.return_progress_service import refresh_pickup_requests
+
+		refresh_pickup_requests(
+			frappe.get_all(
+				"Transport Trip Task",
+				filters={"delivery_trip": doc.name},
+				fields=["return_request", "transport_demand"],
 			)
 		)
 

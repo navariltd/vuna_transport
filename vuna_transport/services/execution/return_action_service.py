@@ -239,6 +239,12 @@ def get_return_action_context(request):
 		_("Enable the affected items before creating a return receipt.") if disabled else None
 	)
 	available("receive", active and write and ready and can_create and not receive_issue, receive_issue)
+	if active and write and not ready and collected is not None and not any(collected.values()):
+		result["notices"].append(
+			_(
+				"Awaiting pickup confirmation. A submitted Return Pickup proof is required before creating the return receipt."
+			)
+		)
 	if docs and not depot and not result["document_workflow"]:
 		# The legacy single-source creator reopens its linked receipt; it cannot
 		# create an additional voucher. Receipt-outcome workflows can do so.

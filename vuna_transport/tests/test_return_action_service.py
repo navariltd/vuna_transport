@@ -205,6 +205,16 @@ class TestReturnActions(unittest.TestCase):
 		self.collected.return_value = {"RRI-1": 120}
 		self.assertFalse(self.context()["actions"]["pickup"]["allowed"])
 
+	def test_missing_pickup_confirmation_explains_the_hidden_return_receipt_action(self):
+		self.collected.return_value = {}
+		context = self.context()
+		self.assertFalse(context["actions"]["receive"]["allowed"])
+		self.assertTrue(any("Awaiting pickup confirmation" in notice for notice in context["notices"]))
+		self.collected.return_value = {"RRI-1": 48}
+		context = self.context()
+		self.assertTrue(context["actions"]["receive"]["allowed"])
+		self.assertFalse(any("Awaiting pickup confirmation" in notice for notice in context["notices"]))
+
 	def test_missing_setup_has_short_explanations_not_click_time_errors(self):
 		self.request.return_warehouse = None
 		context = self.context()

@@ -29,6 +29,9 @@ RETURN_PHYSICAL_RESOLUTIONS = {
 
 ACTIVE_STATUSES = {
 	"Draft",
+	"Awaiting Pickup",
+	"Partially Collected",
+	"Partially Received",
 	"Awaiting Receipt",
 	"Awaiting Sales Return",
 	"Awaiting Inspection",
@@ -353,9 +356,10 @@ def _get_source_sales_invoices(delivery_note):
 
 
 def get_return_request_state(request):
+	from vuna_transport.services.execution.return_progress_service import apply_pickup_stage
 	from vuna_transport.services.execution.return_receipt_outcome_service import apply_state
 
-	return apply_state(request, _base_return_request_state(request))
+	return apply_pickup_stage(request, apply_state(request, _base_return_request_state(request)))
 
 
 def _base_return_request_state(request):
