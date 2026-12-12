@@ -28,6 +28,7 @@ class TestSecurityHardening(unittest.TestCase):
 			api.bootstrap_mobile_device,
 			api.register_mobile_device_push_token,
 			api.start_mobile_trip,
+			api.complete_mobile_trip,
 			api.report_mobile_incident,
 			api.resolve_mobile_incident,
 			api.prepare_mobile_pod,

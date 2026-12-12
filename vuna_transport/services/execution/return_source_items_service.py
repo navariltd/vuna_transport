@@ -31,6 +31,10 @@ SOURCE_FIELDS = {
 }
 
 
+def _is_stock_item(item_code):
+	return bool(frappe.get_cached_value("Item", item_code, "is_stock_item"))
+
+
 def _check_draft_access(request):
 	if request.docstatus != 0 or request.get("proof_of_delivery") or request.get("shipment_diversion"):
 		frappe.throw(_("Get Items is only available for manual draft returns."))
@@ -49,8 +53,9 @@ def _source_rows(request, sources):
 	for source in sources:
 		field = SOURCE_FIELDS[source.doctype]
 		for original in source.items:
-			owners[(field, original.name)] = source
+			owners[(field, original.name)] = (source, original)
 	groups = {(source.doctype, source.name): [] for source in sources}
+	seen = set()
 	for row in request.items:
 		if row.get("source_pod_item"):
 			frappe.throw(_("Manual returns cannot include proof-linked collection items."))
@@ -59,7 +64,21 @@ def _source_rows(request, sources):
 			frappe.throw(
 				_("Each return item must belong to one selected source document. Remove stale items first.")
 			)
-		source = owners[links[0]]
+		source, original = owners[links[0]]
+		if source.doctype in ("Delivery Note", "Sales Invoice") and not _is_stock_item(original.item_code):
+			frappe.throw(_("Only stock items from the selected delivery documents can be returned."))
+		key = (*links[0], (row.get("batch_no") or "") if source.doctype == "Stock Entry" else "")
+		if key in seen:
+			frappe.throw(
+				_(
+					"Each source item/batch can appear only once. Change the quantity on the existing return row."
+				)
+			)
+		seen.add(key)
+		if row.get("item_code") and row.item_code != original.item_code:
+			frappe.throw(
+				_("Return item {0} does not match its original source document item.").format(row.item_code)
+			)
 		row.source_document_type, row.source_document, row.source_item = (
 			source.doctype,
 			source.name,
@@ -79,6 +98,9 @@ def _refresh_sources(request, sources):
 		row.posting_date = source.get("posting_date")
 		row.customer = source.get("customer") if source.doctype != "Stock Entry" else None
 		row.pickup_warehouse = request.get("source_warehouse") if source.doctype == "Stock Entry" else None
+	from vuna_transport.services.execution.return_pickup_address_service import refresh_source_addresses
+
+	refresh_source_addresses(request, sources)
 
 
 def _set_legacy_source(request, sources):
@@ -196,26 +218,9 @@ def validate_source_draft(request):
 		from vuna_transport.services.execution.return_followup_service import restore_source_decisions
 
 		restore_source_decisions(request)
-		if request.return_context != "Depot":
-			addresses = {source.get("shipping_address_name") for source in sources}
-			if not request.get("pickup_address") and len(addresses) == 1:
-				request.pickup_address = next(iter(addresses))
-			if request.get("pickup_address"):
-				address = frappe.get_doc("Address", request.pickup_address)
-				require_document_permission(address, "read")
-				if not any(
-					row.link_doctype == "Customer" and row.link_name == request.customer
-					for row in address.links
-				):
-					frappe.throw(_("The pickup address must be linked to the Return Request customer."))
-			if (
-				request.docstatus == 1
-				and request.get("transport_arranged_by") == "Company"
-				and not request.get("pickup_address")
-			):
-				frappe.throw(
-					_("Confirm the Customer Pickup Address before submitting a multi-source company pickup.")
-				)
+	from vuna_transport.services.execution.return_pickup_address_service import validate_pickup_locations
+
+	validate_pickup_locations(request)
 	if len(sources) > 1:
 		refresh_document_index(request)
 		if request.docstatus != 0:
@@ -229,6 +234,10 @@ def prepare_single_source_submission(request):
 	sources = resolve_source_documents(request, lock=True)
 	_source_rows(request, sources)
 	_set_legacy_source(request, sources)
+	_refresh_sources(request, sources)
+	from vuna_transport.services.execution.return_pickup_address_service import validate_pickup_locations
+
+	validate_pickup_locations(request)
 
 
 def _default_quantity_uom(values):
@@ -271,6 +280,12 @@ def _depot_reservations(request, source):
 
 def _available_items(request, source):
 	exclude = None if request.is_new() else request.name
+	if source.doctype == "Sales Invoice" and source.get("update_stock") == 0:
+		from vuna_transport.services.execution.return_reference_service import invoice_delivery_notes
+
+		for note in invoice_delivery_notes(request, source):
+			yield from _available_items(request, note)
+		return
 	if source.doctype == "Stock Entry":
 		reserved = _depot_reservations(request, source)
 		for option in source_options(source, request.source_warehouse):
@@ -292,6 +307,8 @@ def _available_items(request, source):
 				yield option
 		return
 	for original in source.items:
+		if not _is_stock_item(original.item_code):
+			continue
 		remaining = (
 			returns.get_remaining_returnable_quantity(original.name, exclude)
 			if source.doctype == "Delivery Note"

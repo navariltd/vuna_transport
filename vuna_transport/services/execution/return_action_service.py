@@ -8,9 +8,7 @@ from frappe.utils import flt
 
 from vuna_transport.services.execution.return_receipt_outcome_service import (
 	has_receipt_diversion,
-	receipt_stock_limit,
 	source_key,
-	totals,
 )
 from vuna_transport.services.shared.security_service import require_document_permission
 
@@ -75,6 +73,74 @@ def _related(kind, filters):
 	return [frappe.get_doc(kind, name) for name in frappe.get_all(kind, filters=filters, pluck="name")]
 
 
+def _collection_tasks(request, tasks, demands):
+	"""Offer new proofs only; existing proofs remain in Connections."""
+	from vuna_transport.services.execution.direct_return_pickup_service import TERMINAL
+
+	demand_names = {doc.name for doc in demands if doc.get("docstatus") == 1}
+	candidates = list(tasks)
+	if demand_names:
+		candidates.extend(
+			_related(
+				"Transport Trip Task",
+				{
+					"transport_demand": ["in", sorted(demand_names)],
+					"task_type": "Return Pickup",
+					"status": ["not in", list(TERMINAL)],
+				},
+			)
+		)
+	options, seen, trips = [], set(), {}
+	for task in candidates:
+		if (
+			task.name in seen
+			or task.get("task_type") != "Return Pickup"
+			or task.status != "Ready"
+			or task.get("confirmation_method") == "Warehouse Receipt"
+			or task.get("company") != request.company
+			or not task.has_permission("read")
+		):
+			continue
+		seen.add(task.name)
+		if task.get("return_request") != request.name and not (
+			not task.get("return_request") and task.get("transport_demand") in demand_names
+		):
+			continue
+		trip_name = task.get("delivery_trip")
+		if not trip_name:
+			continue
+		if trip_name not in trips:
+			trips[trip_name] = frappe.get_doc("Delivery Trip", trip_name)
+		trip = trips[trip_name]
+		if (
+			trip.docstatus != 1
+			or trip.company != request.company
+			or trip.status in ("Completed", "Cancelled")
+			or not trip.get("vuna_actual_start")
+			or trip.get("vuna_actual_completion")
+			or not trip.has_permission("read")
+		):
+			continue
+		if frappe.db.exists(
+			"Proof of Delivery",
+			{
+				"transport_trip_task": task.name,
+				"docstatus": ["!=", 2],
+			},
+		):
+			continue
+		options.append(
+			{
+				"name": task.name,
+				"delivery_trip": trip.name,
+				"delivery_stop": task.get("delivery_stop"),
+				"sequence": task.get("sequence"),
+				"address": task.get("address"),
+			}
+		)
+	return sorted(options, key=lambda row: (row["delivery_trip"], row["sequence"] or 0, row["name"]))
+
+
 def get_return_action_context(request):
 	"""Return hints only. Mutating endpoints still authorize and revalidate under lock."""
 	from vuna_transport.services.execution.direct_return_pickup_service import TERMINAL
@@ -96,7 +162,7 @@ def get_return_action_context(request):
 	active = request.docstatus == 1 and request.status not in ("Closed", "Cancelled", "Resolved")
 	write = request.has_permission("write")
 	if request.docstatus != 1:
-		for key in ("record", "review", "receive", "inspect", "pickup", "divert", "plan"):
+		for key in ("record", "review", "receive", "inspect", "pickup", "collect", "divert", "plan"):
 			available(key, False)
 		return result
 	open_request = request.status not in ("Closed", "Cancelled")
@@ -155,7 +221,6 @@ def get_return_action_context(request):
 		open_request and write and missing_inspection and inspectable and _can_create("Return Inspection"),
 	)
 
-	decisions = totals(request)
 	collected = collection_stock(request)
 	warehouse_issue = _warehouse_issue(request)
 	item_setup = {
@@ -166,48 +231,9 @@ def get_return_action_context(request):
 		for row in request.items
 	}
 	disabled = any(item_setup[row.item_code].get("disabled") for row in request.items)
-	serialized = any(
-		row.get("serial_no") or item_setup[row.item_code].get("has_serial_no") for row in request.items
-	)
-	undecided = (
-		any(
-			flt(row.requested_return_qty)
-			- decisions[row.name]["received"]
-			- decisions[row.name]["open"]
-			- decisions[row.name]["declined"]
-			> 1e-6
-			and posted[source_key(row)] < flt(row.requested_return_qty) * flt(row.conversion_factor) - 1e-6
-			for row in request.items
-		)
-		if not depot
-		else False
-	)
 	diverted = has_receipt_diversion(request)
-	unique_sources = len({source_key(row) for row in request.items}) == len(request.items)
-	record_issue = warehouse_issue or (
-		_("Receipt outcomes are not available for serialized items.") if serialized else None
-	)
-	if not unique_sources and not record_issue:
-		record_issue = _("Receipt outcomes require one return row per original source item.")
-	available(
-		"record",
-		open_request
-		and write
-		and not depot
-		and not diverted
-		and undecided
-		and unique_sources
-		and not record_issue,
-		record_issue,
-	)
-	available(
-		"review",
-		open_request
-		and write
-		and not depot
-		and not diverted
-		and any(row.status != "Cancelled" for row in request.get("receipt_outcomes") or []),
-	)
+	available("record", False)
+	available("review", False)
 
 	ready = False
 	draft_sources = set()
@@ -226,9 +252,7 @@ def get_return_action_context(request):
 			continue
 		key = row.name if depot else source_key(row)
 		factor = flt(row.conversion_factor) or 1
-		limit = max(flt(row.requested_return_qty) - decisions[row.name]["declined"], 0) * factor
-		if not depot and (received_limit := receipt_stock_limit(request, row)) is not None:
-			limit = min(limit, received_limit)
+		limit = flt(row.requested_return_qty) * factor
 		if collected is not None:
 			limit = min(limit, flt(collected.get(row.name)))
 		if limit > committed[key] + 1e-6:
@@ -239,9 +263,15 @@ def get_return_action_context(request):
 		_("Enable the affected items before creating a return receipt.") if disabled else None
 	)
 	available("receive", active and write and ready and can_create and not receive_issue, receive_issue)
+	if active and write and not ready and collected is not None and not any(collected.values()):
+		result["notices"].append(
+			_(
+				"Awaiting pickup confirmation. A submitted Return Pickup proof is required before creating the return receipt."
+			)
+		)
 	if docs and not depot and not result["document_workflow"]:
 		# The legacy single-source creator reopens its linked receipt; it cannot
-		# create an additional voucher. Receipt-outcome workflows can do so.
+		# create an additional voucher. The document workflow supports partial receipts.
 		available("receive", False)
 	result["vehicle_receipt"] = bool(
 		depot
@@ -275,53 +305,52 @@ def get_return_action_context(request):
 	existing["pickups"] = [link for doc in tasks if (link := _readable(doc))]
 	existing["demands"] = [link for doc in demands if (link := _readable(doc))]
 	existing["diversions"] = [link for doc in diversions if (link := _readable(doc))]
-	roles = set(frappe.get_roles())
-	manager = bool(roles & {"System Manager", "Stock Manager", "Transport Manager"})
-	result["review_outcomes"] = {}
-	for outcome in request.get("receipt_outcomes") or []:
-		if outcome.status == "Cancelled":
-			continue
-		choices = []
-		if manager and flt(outcome.refused_qty) > 0 and not outcome.get("resolution"):
-			choices.extend(["Return Declined", "Re-presented for Receipt"])
-		if all(
-			committed[source_key(item)]
-			<= (
-				decisions[item.name]["received"]
-				- (flt(outcome.received_qty) if outcome.return_request_item == item.name else 0)
-			)
-			* flt(item.conversion_factor)
-			+ 1e-6
-			for item in request.items
-		):
-			choices.append("Cancel")
-		result["review_outcomes"][outcome.name] = choices
-	available(
-		"review",
-		open_request and write and not depot and not diverted and any(result["review_outcomes"].values()),
+	result["collection_tasks"] = (
+		_collection_tasks(request, tasks, demands)
+		if active and write and _can_create("Proof of Delivery")
+		else []
 	)
+	available("collect", bool(result["collection_tasks"]))
+	roles = set(frappe.get_roles())
+	result["review_outcomes"] = {}
 	dispatcher = bool(
 		roles & {"System Manager", "Transport Manager", "Transport Dispatcher", "Transport Planner"}
 	)
 	method_issue = _method_issue(request)
+	from vuna_transport.services.execution.return_pickup_address_service import (
+		has_source_locations,
+		item_address,
+		missing_address,
+	)
+
 	address_issue = (
-		_("Select the Customer Pickup Address before assigning this multi-source pickup.")
-		if not depot and len(request.get("source_documents") or []) > 1 and not request.get("pickup_address")
+		_("Set a Pickup Address on each source document before assigning customer pickups.")
+		if not depot and missing_address(request)
 		else None
 	)
 	from vuna_transport.services.demand.source_policy_service import get_source_policy
 
 	workflow = get_source_policy("Return Request").get("required_workflow_state")
 	approved = not workflow or request.get("workflow_state") == workflow
-	remaining_pickup = any(
-		max(
-			flt(collected.get(row.name)) if collected is not None else 0,
-			posted[row.name if depot else source_key(row)],
-		)
-		+ 1e-6
-		< (flt(row.requested_return_qty) - decisions[row.name]["declined"])
-		* (flt(row.conversion_factor) or 1)
+	remaining_rows = [
+		row
 		for row in request.items
+		if (
+			max(
+				flt(collected.get(row.name)) if collected is not None else 0,
+				posted[row.name if depot else source_key(row)],
+			)
+			+ 1e-6
+			< flt(row.requested_return_qty) * (flt(row.conversion_factor) or 1)
+		)
+	]
+	remaining_pickup = bool(remaining_rows)
+	active_tasks = [task for task in tasks if task.status not in TERMINAL]
+	reserved_addresses = {task.get("address") for task in active_tasks}
+	unassigned_pickup = (
+		any(item_address(request, row) not in reserved_addresses for row in remaining_rows)
+		if has_source_locations(request)
+		else not active_tasks
 	)
 	tracking_issue = any(
 		(item_setup[row.item_code].get("has_batch_no") and not row.get("batch_no"))
@@ -349,7 +378,7 @@ def get_return_action_context(request):
 	)
 	available(
 		"pickup",
-		pickup_ready and not demands and not any(task.status not in TERMINAL for task in tasks),
+		pickup_ready and not demands and unassigned_pickup,
 		method_issue or warehouse_issue or address_issue,
 	)
 	available(
@@ -373,13 +402,11 @@ def get_return_action_context(request):
 		and request.get("proof_of_delivery")
 		and request.get("delivery_note")
 		and request.get("custody") == "Still With Vehicle"
-		and not request.get("receipt_outcomes")
 		and _can_create("Shipment Diversion"),
 	)
 	if active and write:
 		for reason in (
 			receive_issue if ready else None,
-			record_issue if undecided and not diverted else None,
 			(method_issue or address_issue)
 			if remaining_pickup
 			and not unplanned

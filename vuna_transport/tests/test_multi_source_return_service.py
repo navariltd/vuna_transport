@@ -12,6 +12,12 @@ from vuna_transport.tests.test_return_reference_service import Row
 
 class TestMultiSourceReturns(unittest.TestCase):
 	def setUp(self):
+		self.enterContext(
+			patch(
+				"vuna_transport.services.execution.return_source_items_service._is_stock_item",
+				return_value=True,
+			)
+		)
 		self.framework = self.enterContext(patch.object(service, "frappe"))
 		self.framework._dict = frappe._dict
 		self.enterContext(patch.object(service, "_", side_effect=lambda value: value))
@@ -134,7 +140,7 @@ class TestMultiSourceReturns(unittest.TestCase):
 		self.assertFalse(service.is_multi_source(Mock()))
 		self.assertTrue(service.is_multi_source(self.request))
 
-	def test_receipt_decisions_cap_each_generated_source_in_stock_units(self):
+	def test_legacy_receipt_decisions_do_not_cap_generated_sales_returns(self):
 		self.request.receipt_outcomes = [
 			Row(
 				return_request_item="RRI-1", received_qty=3, refused_qty=2, status="Recorded", resolution=None
@@ -150,10 +156,13 @@ class TestMultiSourceReturns(unittest.TestCase):
 			patch.object(service.returns, "recalculate_return_request"),
 		):
 			result = service.create_return_documents(self.request.name)
-		self.assertEqual(len(result), 1)
-		self.assertEqual(target.call_args.args[3], {"RRI-1": 3})
+		self.assertEqual(len(result), 3)
+		self.assertEqual(
+			{key: qty for call in target.call_args_list for key, qty in call.args[3].items()},
+			{"RRI-1": 5, "RRI-2": 5, "RRI-3": 5},
+		)
 
-	def test_all_declined_goods_can_resolve_without_fictitious_receipts(self):
+	def test_legacy_declines_cannot_resolve_unreceived_returns(self):
 		self.request.receipt_outcomes = [
 			Row(
 				return_request_item=row.name,
@@ -176,10 +185,11 @@ class TestMultiSourceReturns(unittest.TestCase):
 		):
 			result = service.returns.get_return_request_state(self.request)
 		self.assertEqual(
-			(result["status"], result["returned_qty"], result["return_difference_qty"]), ("Resolved", 0, 0)
+			(result["status"], result["returned_qty"], result["return_difference_qty"]),
+			("Awaiting Sales Return", 0, 15),
 		)
 
-	def test_partially_declined_returns_still_require_inspection_of_received_goods(self):
+	def test_partially_received_returns_keep_the_real_remaining_quantity_despite_legacy_declines(self):
 		self.documents = [self.document(idx, -3) for idx in (1, 2, 3)]
 		self.request.receipt_outcomes = [
 			Row(
@@ -204,7 +214,7 @@ class TestMultiSourceReturns(unittest.TestCase):
 			result = service.returns.get_return_request_state(self.request)
 		self.assertEqual(
 			(result["status"], result["returned_qty"], result["return_difference_qty"]),
-			("Awaiting Inspection", 9, 0),
+			("Partially Received", 9, 6),
 		)
 
 	def test_stock_units_from_separate_documents_use_each_return_uom(self):

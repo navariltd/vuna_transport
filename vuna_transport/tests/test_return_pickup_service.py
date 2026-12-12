@@ -109,6 +109,13 @@ class TestReturnPickupProof(unittest.TestCase):
 		self.assertEqual((self.row.uom, self.row.batch_no), ("Carton", "BATCH-1"))
 		self.assertEqual(self.proof.outcome, "Partially Completed")
 
+	def test_pickup_pod_links_to_the_assigned_request_not_the_client_value(self):
+		self.proof.return_request = "OTHER-REQUEST"
+		service.validate_pickup_proof(self.proof)
+		self.assertEqual(self.proof.return_request, "RR-1")
+		self.assertEqual(self.proof.transport_trip_task, "TASK-1")
+		self.assertEqual(self.row.source_row, "RRI-1")
+
 	def test_pickup_cannot_exceed_plan(self):
 		self.row.delivered_qty = 5
 		with self.assertRaises(ValueError):

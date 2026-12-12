@@ -152,6 +152,13 @@ test("UOM is editable in draft but conversion factor remains server-owned", () =
 
 test("Get Items uses the inline document action without clearing an existing piece-based return", async () => {
   const state = fixture({ conversion_factor: 1, requested_return_qty: 5 });
+  Object.assign(state.frm.doc, {
+    customer: "Customer",
+    source_documents: [
+      { document_type: "Delivery Note", source_document: "DN" },
+    ],
+  });
+  state.frm.toggle_display = () => {};
   const calls = [];
   state.frm.call = async (options) => {
     calls.push(options);

@@ -114,6 +114,120 @@ class TestDirectReturnPickup(unittest.TestCase):
 			],
 		)
 
+	def source_locations(self):
+		self.framework.get_all.return_value = []
+		self.request.source_documents = [
+			record(document_type="Delivery Note", source_document="DN1", pickup_address="ADDRESS-1"),
+			record(document_type="Delivery Note", source_document="DN2", pickup_address="ADDRESS-2"),
+		]
+		self.row.source_document_type, self.row.source_document = "Delivery Note", "DN1"
+		other = record(
+			name="RRI-2",
+			source_document_type="Delivery Note",
+			source_document="DN2",
+			item_code="MILK",
+			requested_return_qty=3,
+			received_qty=0,
+			conversion_factor=10,
+			uom="Carton",
+			stock_uom="Pcs",
+			custody_warehouse=None,
+		)
+		self.request.items.append(other)
+		return other
+
+	def test_different_branches_split_the_same_item_code_into_separate_pickup_cargo(self):
+		self.source_locations()
+		groups = service.unassigned_groups(self.request)
+		self.assertEqual([r["return_request_item"] for r in groups["ADDRESS-1"]], ["RRI-1"])
+		self.assertEqual([r["return_request_item"] for r in groups["ADDRESS-2"]], ["RRI-2"])
+		service.assign_return_pickup("RR-1", "TRIP-1", "STOP-1")
+		self.assertEqual([r["return_request_item"] for r in self.task.set.call_args.args[1]], ["RRI-1"])
+
+	def test_sources_at_the_same_address_share_one_pickup_group(self):
+		self.source_locations()
+		self.request.source_documents[1].pickup_address = "ADDRESS-1"
+		groups = service.unassigned_groups(self.request)
+		self.assertEqual(list(groups), ["ADDRESS-1"])
+		self.assertEqual(len(groups["ADDRESS-1"]), 2)
+
+	def test_pickup_proof_rejects_another_branch_item_even_with_the_same_sku_and_uom(self):
+		self.source_locations()
+		task = record(
+			address="ADDRESS-1",
+			items=[record(return_request_item="RRI-2", item_code="MILK", uom="Carton", conversion_factor=10)],
+		)
+		with patch.object(service, "direct_context", return_value=(self.trip, None, self.request, None)):
+			with self.assertRaisesRegex(ValueError, "approved return item references"):
+				service.direct_items(task)
+
+	def test_active_assignment_at_one_branch_does_not_reserve_the_other(self):
+		self.source_locations()
+		self.framework.get_all.return_value = [
+			record(name="TASK-A", address="ADDRESS-1", delivery_trip="TRIP-OTHER")
+		]
+		self.assertEqual(list(service.unassigned_groups(self.request)), ["ADDRESS-2"])
+
+	def test_assignment_scopes_the_concurrency_guard_to_the_selected_location(self):
+		self.source_locations()
+		service.assign_return_pickup("RR-1", "TRIP-1", "STOP-1")
+		calls = [
+			call for call in self.framework.db.exists.call_args_list if call.args[0] == "Transport Trip Task"
+		]
+		self.assertEqual(calls[0].args[1]["address"], "ADDRESS-1")
+
+	def test_pickup_plan_reuses_matching_stop_and_previews_a_new_stop_for_other_branch(self):
+		self.source_locations()
+		plan = service.get_pickup_assignment_plan("RR-1", "TRIP-1")
+		self.assertEqual([row["pickup_address"] for row in plan], ["ADDRESS-1", "ADDRESS-2"])
+		self.assertEqual([row["stop_label"] for row in plan], ["Existing stop 1", "New pickup stop"])
+
+	def test_grouped_assignment_creates_only_missing_stops_and_keeps_addresses_on_server(self):
+		self.source_locations()
+		new_stop = record(name="STOP-2", address="ADDRESS-2")
+		with (
+			patch.object(service, "_append_customer_pickup_stop", return_value=new_stop) as append,
+			patch.object(service, "assign_return_pickup", side_effect=["TA", "TB"]) as assign,
+		):
+			self.assertEqual(
+				service.assign_customer_pickups("RR-1", "TRIP-1", ["ADDRESS-1", "ADDRESS-2"]), ["TA", "TB"]
+			)
+			append.assert_called_once_with(self.request, self.trip, "ADDRESS-2")
+			self.assertEqual([call.args[-1] for call in assign.call_args_list], ["STOP-1", "STOP-2"])
+
+	def test_grouped_assignment_rejects_an_address_from_outside_the_request(self):
+		self.source_locations()
+		with self.assertRaisesRegex(ValueError, "no unassigned return items"):
+			service.assign_customer_pickups("RR-1", "TRIP-1", ["UNRELATED"])
+		self.framework.new_doc.assert_not_called()
+
+	def test_partial_retry_does_not_reuse_the_stop_of_a_finished_pickup(self):
+		self.source_locations()
+		self.framework.get_all.return_value = [record(delivery_stop="STOP-1")]
+		self.assertIsNone(service._pickup_stop(self.request, self.trip, "ADDRESS-1"))
+
+	def test_failure_in_a_later_pickup_rolls_back_the_whole_assignment_batch(self):
+		self.source_locations()
+		with (
+			patch.object(service, "_append_customer_pickup_stop", return_value=record(name="NEW")),
+			patch.object(
+				service, "assign_return_pickup", side_effect=["TA", ValueError("Invalid second pickup")]
+			),
+		):
+			with self.assertRaisesRegex(ValueError, "Invalid second pickup"):
+				service.assign_customer_pickups("RR-1", "TRIP-1", ["ADDRESS-1", "ADDRESS-2"])
+		self.framework.db.rollback.assert_called_once_with(save_point="assign_customer_pickups")
+
+	def test_pickup_at_another_customers_branch_is_rejected_even_when_party_matches(self):
+		self.source_locations()
+		with patch(
+			"vuna_transport.services.execution.collection_reference_service.stop_context",
+			return_value={"customer": "CUSTOMER-1", "warehouses": []},
+		):
+			self.framework.get_doc.side_effect = lambda kind, name: record(address="UNAPPROVED")
+			with self.assertRaisesRegex(ValueError, "approved source pickup addresses"):
+				self.original_stop(self.request, self.trip, "STOP-X")
+
 	def test_depot_assignment_resolves_replacement_vehicle_and_driver(self):
 		self.request.return_context = "Depot"
 		self.trip.vehicle = "ORIGINAL"

@@ -174,6 +174,7 @@ class TestTransportNavigation(unittest.TestCase):
 			if doc.get("istable") or doc["name"] in {
 				"Transport Mobile Device",
 				"Delivery Note Dispatch Event",
+				"Transport Mobile Action Receipt",
 			}:
 				continue
 			self.assertIn(("DocType", doc["name"]), linked)

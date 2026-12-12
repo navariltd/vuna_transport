@@ -273,14 +273,28 @@ def validate_trip(trip):
 		frappe.throw(_("The onward trip must use its submitted hub Vehicle Allocation."))
 	if trip.vehicle != allocation.vehicle or trip.driver != allocation.driver or trip.get("vuna_task_based"):
 		frappe.throw(_("The onward vehicle and driver must match the hub allocation."))
-	if set(row.delivery_note for row in trip.delivery_stops) != set(selected_notes(allocation)) or len(
-		trip.delivery_stops
+	delivery_stops = [row for row in trip.delivery_stops if row.delivery_note]
+	if set(row.delivery_note for row in delivery_stops) != set(selected_notes(allocation)) or len(
+		delivery_stops
 	) != len(selected_notes(allocation)):
 		frappe.throw(_("The onward trip must contain exactly its allocated whole Delivery Notes."))
 	existing = trip_for_allocation(allocation)
 	if existing and existing.name != trip.name:
 		frappe.throw(_("This onward allocation already has another Delivery Trip."))
 	for row in trip.delivery_stops:
+		if not row.delivery_note:
+			if not frappe.db.exists(
+				"Transport Trip Task",
+				{
+					"delivery_trip": trip.name,
+					"delivery_stop": row.name,
+					"return_request": ["is", "set"],
+					"task_type": "Return Pickup",
+					"address": row.address,
+				},
+			):
+				frappe.throw(_("Additional onward stops must belong to an assigned customer return pickup."))
+			continue
 		note = frappe.get_doc("Delivery Note", row.delivery_note)
 		if row.customer != note.customer or row.address != note.shipping_address_name:
 			frappe.throw(_("Onward stops must retain the original customer and shipping address."))

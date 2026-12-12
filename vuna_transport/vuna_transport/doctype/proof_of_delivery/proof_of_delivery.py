@@ -20,6 +20,9 @@ from vuna_transport.services.execution.stock_identity_service import (
 
 class ProofofDelivery(Document):
 	def validate(self):
+		from vuna_transport.services.mobile.transport_evidence_service import validate_evidence
+
+		validate_evidence(self)
 		if self.get("proof_type") == "Unplanned Collection":
 			from vuna_transport.services.execution.unplanned_pickup_service import validate_collection
 
@@ -54,7 +57,17 @@ class ProofofDelivery(Document):
 		validate_pod_items(self.items, self.rejection_reasons)
 		self.total_accepted_qty = sum(flt(item.delivered_qty) for item in self.items)
 		self.total_rejected_qty = sum(flt(item.rejected_qty) for item in self.items)
+		from vuna_transport.services.execution.return_goods_location_service import (
+			validate_pod_goods_location,
+		)
+
+		validate_pod_goods_location(self)
 		self.status = derive_pod_status(self.items)
+
+	def before_update_after_submit(self):
+		from vuna_transport.services.mobile.transport_evidence_service import validate_evidence
+
+		validate_evidence(self)
 
 	def populate_stop_details(self):
 		stop = frappe.db.get_value(

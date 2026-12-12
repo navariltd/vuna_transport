@@ -49,8 +49,9 @@ class TestMobileTripExecutionStatus(TestCase):
 		self.assertTrue(stops[0].can_complete_delivery)
 		self.assertFalse(stops[0].requires_trip_start)
 
-	def test_existing_completed_trip_does_not_await_driver_completion(self):
+	def test_erp_completed_trip_can_record_explicit_driver_completion(self):
 		trip = frappe._dict(
+			name="TRIP",
 			docstatus=1,
 			status="Completed",
 			vuna_actual_start="2026-10-15 08:00:00",
@@ -59,7 +60,13 @@ class TestMobileTripExecutionStatus(TestCase):
 		stops = [frappe._dict(visited=1), frappe._dict(visited=1)]
 
 		self.assertEqual(get_mobile_execution_status(trip, stops), "Completed")
-		self.assertFalse(any(get_mobile_execution_actions(trip, stops).values()))
+		with patch(
+			"vuna_transport.services.execution.trip_task_service.tasks_are_complete", return_value=True
+		):
+			actions = get_mobile_execution_actions(trip, stops)
+		self.assertFalse(actions["can_start"])
+		self.assertFalse(actions["can_report_incident"])
+		self.assertTrue(actions["can_complete"])
 
 	def test_completion_timestamp_wins_over_standard_status(self):
 		trip = frappe._dict(
@@ -241,6 +248,7 @@ class TestOfflineMobilePODSubmission(TestCase):
 		create_pod.return_value = "POD-0001"
 		item = SimpleNamespace(
 			name="POD-ITEM-0001",
+			ordered_qty=10,
 			delivery_note_item="DN-ITEM-0001",
 			item_code="ITEM-0001",
 			delivered_qty=10,
@@ -276,6 +284,7 @@ class TestOfflineMobilePODSubmission(TestCase):
 					"accuracy": 6,
 					"captured_at": "2026-10-15T09:00:00Z",
 				},
+				"goods_location": "Left With Customer",
 				"items": [
 					{
 						"name": "DN-ITEM-0001",
@@ -288,6 +297,7 @@ class TestOfflineMobilePODSubmission(TestCase):
 		)
 
 		self.assertEqual(item.delivered_qty, 7)
+		self.assertEqual(pod.goods_location, "Left With Customer")
 		self.assertEqual(item.rejection_reason, "Damaged")
 		self.assertEqual(pod.mobile_request_id, "52f15a24-fd9c-45b7-b395-269353b5ad79")
 		self.assertEqual((pod.latitude, pod.longitude, pod.location_accuracy), (-1.2, 36.8, 6))

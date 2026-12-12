@@ -11,7 +11,15 @@ from vuna_transport.services.fleet.vehicle_incident_service import (
 
 class VehicleIncident(Document):
 	def validate(self):
+		from vuna_transport.services.mobile.transport_evidence_service import validate_evidence
+
+		validate_evidence(self)
 		validate_incident(self)
+
+	def before_update_after_submit(self):
+		from vuna_transport.services.mobile.transport_evidence_service import validate_evidence
+
+		validate_evidence(self)
 
 	def before_submit(self):
 		validate_incident_submission(self)

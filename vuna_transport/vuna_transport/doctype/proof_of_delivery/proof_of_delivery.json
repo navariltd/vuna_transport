@@ -40,6 +40,7 @@
     "total_accepted_qty",
     "total_rejected_qty",
     "exception_details",
+    "goods_location",
     "rejection_reasons",
     "remarks",
     "notes",
@@ -49,6 +50,7 @@
     "column_break_dbvk",
     "signature",
     "delivery_photo",
+    "evidence",
     "collection_review_section",
     "collection_review_status",
     "collection_reported_at",
@@ -435,6 +437,15 @@
       "label": "Delivery Outcome"
     },
     {
+      "fieldname": "goods_location",
+      "fieldtype": "Select",
+      "label": "Goods Location",
+      "options": "\nStill With Vehicle\nLeft With Customer\nHeld By Transporter\nReturned To Depot\nTransferred To Another Vehicle\nSplit Custody",
+      "depends_on": "eval:doc.total_rejected_qty > 0 && (!doc.proof_type || doc.proof_type == 'Customer Delivery')",
+      "mandatory_depends_on": "eval:doc.docstatus == 0 && doc.total_rejected_qty > 0 && (!doc.proof_type || doc.proof_type == 'Customer Delivery')",
+      "no_copy": 1
+    },
+    {
       "depends_on": "eval:doc.total_rejected_qty > 0",
       "fieldname": "remarks",
       "fieldtype": "Small Text",
@@ -463,6 +474,13 @@
       "fieldname": "delivery_photo",
       "fieldtype": "Attach Image",
       "label": "Delivery Photo"
+    },
+    {
+      "fieldname": "evidence",
+      "fieldtype": "Table",
+      "label": "Photo Evidence",
+      "options": "Transport Evidence",
+      "no_copy": 1
     },
     {
       "fieldname": "items",
@@ -540,7 +558,7 @@
       "link_fieldname": "proof_of_delivery"
     }
   ],
-  "modified": "2026-11-16 13:18:39.242611",
+  "modified": "2026-12-12 09:17:02.544679",
   "modified_by": "Administrator",
   "module": "Vuna Transport",
   "name": "Proof of Delivery",

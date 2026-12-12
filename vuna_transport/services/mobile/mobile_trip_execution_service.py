@@ -4,9 +4,14 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import cint, now_datetime
+from frappe.utils import cint, get_datetime, now_datetime
 
 from vuna_transport.services.execution.lineage_service import get_delivery_trip_load_names
+from vuna_transport.services.mobile.mobile_action_service import (
+	action_datetime,
+	durable_mobile_action,
+	mobile_action_request_key,
+)
 from vuna_transport.services.mobile.mobile_device_service import (
 	_get_assigned_trip,
 	_get_trip_stop,
@@ -29,7 +34,10 @@ INCIDENT_SEVERITIES = ("Low", "Medium", "High", "Critical")
 REQUEST_ID_PATTERN = re.compile(r"^[a-f0-9-]{16,64}$", re.IGNORECASE)
 
 
-def start_mobile_delivery_trip(installation_id, trip_name, device_identifier=None):
+@durable_mobile_action("start_trip")
+def start_mobile_delivery_trip(
+	installation_id, trip_name, device_identifier=None, request_id=None, occurred_at=None
+):
 	"""Record the actual start of an assigned submitted trip."""
 	driver, trip = _lock_assigned_trip(installation_id, trip_name, device_identifier)
 	if trip.status == "Completed" or trip.vuna_actual_completion:
@@ -40,7 +48,7 @@ def start_mobile_delivery_trip(installation_id, trip_name, device_identifier=Non
 
 	require_dispatch_stock_posted(trip)
 
-	started_on = now_datetime()
+	started_on = action_datetime(occurred_at)
 	frappe.db.set_value(
 		"Delivery Trip",
 		trip.name,
@@ -84,7 +92,10 @@ def mark_mobile_stop_arrived(
 	return {"trip": _execution_response(trip)["trip"], "stop": _serialize_stop_execution(stop.name)}
 
 
-def complete_mobile_delivery_trip(installation_id, trip_name, device_identifier=None):
+@durable_mobile_action("complete_trip")
+def complete_mobile_delivery_trip(
+	installation_id, trip_name, device_identifier=None, request_id=None, occurred_at=None
+):
 	"""Record final driver completion after ERPNext has completed every stop."""
 	driver, trip = _lock_assigned_trip(installation_id, trip_name, device_identifier)
 	if trip.vuna_actual_completion:
@@ -101,11 +112,14 @@ def complete_mobile_delivery_trip(installation_id, trip_name, device_identifier=
 				", ".join(incomplete)
 			)
 		)
+	completed_on = action_datetime(occurred_at)
+	if completed_on < get_datetime(trip.vuna_actual_start):
+		frappe.throw(_("Trip completion cannot be before its actual start."))
 	if not trip.vuna_actual_completion:
 		frappe.db.set_value(
 			"Delivery Trip",
 			trip.name,
-			{"vuna_actual_completion": now_datetime(), "status": "Completed"},
+			{"vuna_actual_completion": completed_on, "status": "Completed"},
 			update_modified=True,
 		)
 		trip.reload()
@@ -167,6 +181,10 @@ def get_mobile_trip_incidents(installation_id, trip_name, device_identifier=None
 		limit_page_length=100,
 		ignore_permissions=True,
 	)
+	from vuna_transport.services.mobile.transport_evidence_service import serialize_evidence
+
+	for incident in incidents:
+		incident["evidence"] = serialize_evidence(frappe.get_doc("Vehicle Incident", incident.name))
 	return {
 		"trip": {"name": trip.name, "vehicle": _trip_vehicle(trip)},
 		"incident_types": INCIDENT_TYPES,
@@ -175,25 +193,19 @@ def get_mobile_trip_incidents(installation_id, trip_name, device_identifier=None
 	}
 
 
+@durable_mobile_action("report_incident")
 def report_mobile_trip_incident(
 	installation_id,
 	trip_name,
 	payload,
 	device_identifier=None,
+	request_id=None,
 ):
 	"""Create an open draft Vehicle Incident for an assigned active trip."""
 	driver, trip = _lock_assigned_trip(installation_id, trip_name, device_identifier)
 	_require_started_trip(trip)
 	payload = frappe.parse_json(payload) if isinstance(payload, str) else (payload or {})
 	request_id = _validate_request_id(payload.get("request_id"))
-	existing = frappe.db.get_value(
-		"Vehicle Incident",
-		{"mobile_request_id": request_id, "owner": frappe.session.user, "docstatus": ["!=", 2]},
-		"name",
-	)
-	if existing:
-		return {"incident": existing, "created": False}
-
 	incident_type = payload.get("incident_type")
 	severity = payload.get("severity") or "Medium"
 	description = (payload.get("description") or "").strip()
@@ -205,6 +217,15 @@ def report_mobile_trip_incident(
 		frappe.throw(_("Describe what happened."))
 	if len(description) > 4000:
 		frappe.throw(_("Incident description cannot exceed 4,000 characters."))
+	from vuna_transport.services.mobile.mobile_incident_attachment_service import decode_incident_attachment
+	from vuna_transport.services.mobile.transport_evidence_service import (
+		append_photo,
+		prepare_attachments,
+		serialize_evidence,
+	)
+
+	attachments = prepare_attachments(payload)
+	attachment = decode_incident_attachment(payload)
 
 	stop = None
 	if payload.get("delivery_stop"):
@@ -222,7 +243,7 @@ def report_mobile_trip_incident(
 			"vehicle_allocation": getattr(trip, "vuna_current_vehicle_allocation", None)
 			or getattr(trip, "vuna_vehicle_allocation", None),
 			"incident_type": incident_type,
-			"incident_datetime": now_datetime(),
+			"incident_datetime": action_datetime(payload.get("occurred_at") or payload.get("captured_at")),
 			"severity": severity,
 			"resolution_status": "Open",
 			"description": description,
@@ -232,23 +253,47 @@ def report_mobile_trip_incident(
 			"replacement_required": cint(payload.get("replacement_required")),
 			"latitude": payload.get("latitude"),
 			"longitude": payload.get("longitude"),
-			"mobile_request_id": request_id,
+			"mobile_request_id": mobile_action_request_key(request_id),
 		}
 	)
 	from vuna_transport.services.mobile.location_evidence import apply_device_location
 
 	apply_device_location(incident, payload)
 	incident.insert(ignore_permissions=True)
+	photo_url = None
+	if attachment:
+		import secrets
+
+		from frappe.utils.file_manager import save_file
+
+		filename, content = attachment
+		extension = ".png" if filename.lower().endswith(".png") else ".jpg"
+		photo = save_file(
+			secrets.token_hex(24) + extension, content, "Vehicle Incident", incident.name, is_private=1
+		)
+		photo_url = photo.file_url
+	if attachments:
+		for row, clean, extension, digest in attachments:
+			append_photo(incident, row, clean, extension, digest)
+		incident.save(ignore_permissions=True)
 	incident.add_comment("Info", _("Reported from the driver app by {0}.").format(driver.full_name))
-	return {"incident": incident.name, "created": True}
+	response = {"incident": incident.name, "created": True}
+	if attachments:
+		response["evidence"] = serialize_evidence(incident)
+	if photo_url:
+		response["photo_file_url"] = photo_url
+	return response
 
 
+@durable_mobile_action("resolve_incident")
 def resolve_mobile_trip_incident(
 	installation_id,
 	trip_name,
 	incident_name,
 	resolution,
 	device_identifier=None,
+	request_id=None,
+	occurred_at=None,
 ):
 	"""Resolve and submit a driver-reported incident, freezing its operational record."""
 	driver, trip = _lock_assigned_trip(installation_id, trip_name, device_identifier)
@@ -269,7 +314,7 @@ def resolve_mobile_trip_incident(
 		frappe.throw(_("Incident resolution cannot exceed 4,000 characters."))
 	incident.resolution_status = "Resolved"
 	incident.resolution = resolution
-	incident.resolved_on = now_datetime()
+	incident.resolved_on = action_datetime(occurred_at)
 	incident.flags.ignore_permissions = True
 	incident.save(ignore_permissions=True)
 	incident.submit()
@@ -314,11 +359,20 @@ def get_mobile_execution_status(trip, stops=None):
 
 
 def get_mobile_execution_actions(trip, stops=None):
+	from vuna_transport.services.execution.trip_task_service import tasks_are_complete
+
 	stops = stops if stops is not None else _trip_stop_rows(trip.name)
 	status = get_mobile_execution_status(trip, stops)
 	return {
 		"can_start": status == "Scheduled",
 		"can_report_incident": status == "In Transit",
+		"can_complete": bool(
+			trip.docstatus == 1
+			and trip.vuna_actual_start
+			and not trip.vuna_actual_completion
+			and all(cint(stop.visited) for stop in stops)
+			and tasks_are_complete(trip)
+		),
 	}
 
 

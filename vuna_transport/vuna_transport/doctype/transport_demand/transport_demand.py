@@ -55,9 +55,17 @@ class TransportDemand(Document):
 		from vuna_transport.services.planning.demand_lifecycle_service import sync_demand_allocations
 
 		sync_demand_allocations([self.name])
+		self.refresh_return_progress()
 
 	def on_cancel(self):
 		self.db_set("status", "Cancelled")
+		self.refresh_return_progress()
+
+	def refresh_return_progress(self):
+		if self.get("source_document_type") == "Return Request" and self.get("source_document"):
+			from vuna_transport.services.execution.return_service import recalculate_return_request
+
+			recalculate_return_request(self.source_document)
 
 	def before_cancel(self):
 		from vuna_transport.services.planning.demand_lifecycle_service import lock_demands
