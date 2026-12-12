@@ -44,27 +44,13 @@ def start_mobile_delivery_trip(
 		frappe.throw(_("Delivery Trip {0} is already completed.").format(trip.name))
 	if trip.vuna_actual_start:
 		return _execution_response(trip)
-	from vuna_transport.services.execution.transfer_execution_service import require_dispatch_stock_posted
+	from vuna_transport.services.execution.trip_departure_service import start_delivery_trip
 
-	require_dispatch_stock_posted(trip)
-
-	started_on = action_datetime(occurred_at)
-	frappe.db.set_value(
-		"Delivery Trip",
-		trip.name,
-		{"vuna_actual_start": started_on, "status": "In Transit"},
-		update_modified=True,
+	trip, _started = start_delivery_trip(
+		trip,
+		action_datetime(occurred_at),
+		_("Trip started from the driver app by {0}.").format(driver.full_name),
 	)
-	trip.reload()
-	if isinstance(trip.get("vuna_transport_handover"), str) and trip.vuna_transport_handover:
-		from vuna_transport.services.execution.handover_allocation_service import sync_trip
-
-		sync_trip(trip)
-	if getattr(trip, "vuna_task_based", 0):
-		from vuna_transport.services.execution.trip_task_service import sync_task_execution
-
-		sync_task_execution(trip)
-	trip.add_comment("Info", _("Trip started from the driver app by {0}.").format(driver.full_name))
 	return _execution_response(trip)
 
 

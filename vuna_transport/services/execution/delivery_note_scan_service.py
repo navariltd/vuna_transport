@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import hmac
+from html import escape
 from io import BytesIO
 
 import frappe
@@ -91,6 +92,22 @@ def _require_scan_action_permission(action):
 		)
 
 
+def _dispatch_trip(note):
+	"""The signed note, not a client trip argument, determines the gate's authority."""
+	name = getattr(note, "delivery_trip", None)
+	if not name:
+		return None
+	trip = frappe.get_doc("Delivery Trip", name, for_update=True)
+	if trip.company != note.company or not frappe.db.exists(
+		"Delivery Stop", {"parent": name, "parenttype": "Delivery Trip", "delivery_note": note.name}
+	):
+		frappe.throw(_("The Delivery Note must belong to its linked Delivery Trip in the same company."))
+	from vuna_transport.services.execution.trip_departure_service import validate_departure
+
+	validate_departure(trip)
+	return trip
+
+
 @frappe.whitelist(methods=["POST"])
 def scan_delivery_note_qr(
 	token: str, action: str, device_reference: str | None = None, remarks: str | None = None
@@ -132,6 +149,8 @@ def scan_delivery_note_qr(
 			DeliveryNoteAlreadyScannedError if current_status == new_status else frappe.ValidationError,
 		)
 
+	trip = _dispatch_trip(doc) if action == DISPATCHED else None
+	scanned_at = now_datetime()
 	event = frappe.get_doc(
 		{
 			"doctype": "Delivery Note Dispatch Event",
@@ -141,7 +160,7 @@ def scan_delivery_note_qr(
 			"previous_status": previous_status,
 			"new_status": new_status,
 			"scanned_by": frappe.session.user,
-			"scanned_at": now_datetime(),
+			"scanned_at": scanned_at,
 			"device_reference": device_reference,
 			"remarks": remarks,
 		}
@@ -156,6 +175,17 @@ def scan_delivery_note_qr(
 		},
 		update_modified=True,
 	)
+	trip_started = False
+	if trip:
+		from vuna_transport.services.execution.trip_departure_service import start_delivery_trip
+
+		trip, trip_started = start_delivery_trip(
+			trip,
+			scanned_at,
+			_("Trip started at the dispatch gate by {0}: Delivery Note {1}, scan {2}.").format(
+				escape(frappe.session.user), escape(doc.name), escape(event.name)
+			),
+		)
 
 	return {
 		"delivery_note": doc.name,
@@ -163,6 +193,8 @@ def scan_delivery_note_qr(
 		"previous_status": previous_status,
 		"status": new_status,
 		"event": event.name,
+		"delivery_trip": trip.name if trip else None,
+		"trip_started": trip_started,
 	}
 
 
