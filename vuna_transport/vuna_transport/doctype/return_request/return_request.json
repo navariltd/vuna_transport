@@ -27,6 +27,7 @@
   "return_warehouse",
   "custody",
   "sources_section",
+  "invoice_references",
   "source_documents",
   "get_items",
   "section_break_lscq",
@@ -92,6 +93,14 @@
   "receipt_outcomes"
  ],
  "fields": [
+  {
+   "fieldname": "invoice_references",
+   "fieldtype": "Table MultiSelect",
+   "label": "Invoice References",
+   "options": "Return Request Invoice",
+   "read_only": 1,
+   "depends_on": "eval:doc.invoice_references && doc.invoice_references.length"
+  },
   {
    "fieldname": "receipt_outcomes_section",
    "fieldtype": "Section Break",
@@ -673,7 +682,7 @@
  "grid_page_length": 50,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-12 08:07:04.000000",
+ "modified": "2026-12-12 08:26:45.000000",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Return Request",

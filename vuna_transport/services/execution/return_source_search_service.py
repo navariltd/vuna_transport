@@ -67,8 +67,6 @@ def get_return_source_query(
 			return []
 	conditions = {"company": company, "docstatus": 1}
 	conditions.update({"add_to_transit": 0} if depot else {"customer": customer, "is_return": 0})
-	if doctype == "Sales Invoice":
-		conditions["update_stock"] = 1
 	if excluded:
 		conditions["name"] = ["not in", excluded]
 	# Permission filtering and name search are performed before quantity checks.
@@ -97,7 +95,16 @@ def get_return_source_query(
 				for row in source.items
 			):
 				continue
-			if next(iter(_available_items(request, source)), None) is not None:
+			previous_mute = frappe.flags.mute_messages
+			frappe.flags.mute_messages = True
+			try:
+				available = next(iter(_available_items(request, source)), None) is not None
+			except (frappe.ValidationError, frappe.PermissionError):
+				# An invoice without usable/readable delivery stock is not a source.
+				continue
+			finally:
+				frappe.flags.mute_messages = previous_mute
+			if available:
 				result.append([name])
 				if len(result) >= first + length:
 					break

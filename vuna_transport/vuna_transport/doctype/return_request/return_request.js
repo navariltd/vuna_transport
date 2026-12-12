@@ -277,7 +277,6 @@ frappe.ui.form.on("Return Request", {
 				docstatus: 1,
 				is_return: 0,
 			};
-			if (row.document_type === "Sales Invoice") filters.update_stock = 1;
 			if (excluded.length) filters.name = ["not in", excluded];
 			filters.return_request = frm.is_new?.() ? null : doc.name;
 			return {
@@ -909,6 +908,7 @@ async function clear_return_source_context(frm, clear_origin = false) {
 		for (const table of [
 			"items",
 			"source_documents",
+			"invoice_references",
 			"return_documents",
 			"return_reasons",
 			"custody_events",
@@ -1038,6 +1038,10 @@ frappe.ui.form.on("Return Request Source", {
 		);
 	},
 	source_documents_remove(frm) {
+		if (frm.doc.docstatus === 0 && !frm.doc.source_documents?.length) {
+			frm.clear_table("invoice_references");
+			frm.refresh_field("invoice_references");
+		}
 		update_return_entry_controls(frm);
 		update_return_source_notice(frm);
 	},

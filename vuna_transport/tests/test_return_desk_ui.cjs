@@ -465,6 +465,7 @@ test("switching either return origin clears source state before refresh and pres
     for (const table of [
       "items",
       "source_documents",
+      "invoice_references",
       "return_documents",
       "return_reasons",
       "custody_events",
@@ -491,6 +492,7 @@ test("switching either return origin clears source state before refresh and pres
       for (const table of [
         "items",
         "source_documents",
+        "invoice_references",
         "return_documents",
         "return_reasons",
         "custody_events",

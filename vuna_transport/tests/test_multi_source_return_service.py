@@ -12,6 +12,12 @@ from vuna_transport.tests.test_return_reference_service import Row
 
 class TestMultiSourceReturns(unittest.TestCase):
 	def setUp(self):
+		self.enterContext(
+			patch(
+				"vuna_transport.services.execution.return_source_items_service._is_stock_item",
+				return_value=True,
+			)
+		)
 		self.framework = self.enterContext(patch.object(service, "frappe"))
 		self.framework._dict = frappe._dict
 		self.enterContext(patch.object(service, "_", side_effect=lambda value: value))

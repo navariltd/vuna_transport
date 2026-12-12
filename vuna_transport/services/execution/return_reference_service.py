@@ -74,9 +74,130 @@ def _validate_selected_source(request, kind, doc, depot):
 		frappe.throw(_("Select incoming Stock Entries that received goods into the selected pickup depot."))
 
 
+def invoice_delivery_notes(request, invoice, *, lock=False):
+	"""An invoice is a lookup reference; submitted Delivery Notes own the stock."""
+	require_document_permission(invoice, "read")
+	if (
+		invoice.docstatus != 1
+		or invoice.get("is_return")
+		or invoice.company != request.company
+		or invoice.customer != request.customer
+	):
+		frappe.throw(_("Select a submitted non-return Sales Invoice for this customer and company."))
+	if lock:
+		frappe.db.get_value("Sales Invoice", invoice.name, "name", for_update=True)
+		invoice.reload()
+		if (
+			invoice.docstatus != 1
+			or invoice.get("is_return")
+			or invoice.company != request.company
+			or invoice.customer != request.customer
+		):
+			frappe.throw(_("The selected invoice changed. Refresh the return sources."))
+	names = list(dict.fromkeys(row.get("delivery_note") for row in invoice.items if row.get("delivery_note")))
+	# Also support Delivery Notes created from an already-issued invoice.
+	for name in frappe.get_all(
+		"Delivery Note Item",
+		filters={"against_sales_invoice": invoice.name, "docstatus": 1},
+		pluck="parent",
+		order_by="parent, idx",
+	):
+		if name not in names:
+			names.append(name)
+	notes = []
+	for name in names:
+		note = frappe.get_doc("Delivery Note", name)
+		require_document_permission(note, "read")
+		if note.company != request.company or note.customer != request.customer:
+			frappe.throw(_("An invoice-linked Delivery Note belongs to another customer or company."))
+		if note.docstatus != 1 or note.get("is_return"):
+			continue
+		notes.append(note)
+	if not notes:
+		frappe.throw(_("This invoice has no submitted Delivery Notes to return stock against."))
+	return notes
+
+
+def _expand_invoice_sources(request, keys, *, lock=False):
+	if (
+		request.get("docstatus") != 0
+		or request.get("return_context") == "Depot"
+		or request.get("proof_of_delivery")
+		or request.get("shipment_diversion")
+	):
+		return
+	selected_invoices = [name for kind, name in keys if kind == "Sales Invoice"]
+	references = [row.get("sales_invoice") for row in request.get("invoice_references") or []]
+	if not selected_invoices and not references:
+		return
+	if any(not isinstance(name, str) or not name.strip() for name in references):
+		frappe.throw(_("Invoice references must be Sales Invoice document names."))
+	invoices, notes = {}, {}
+	for name in sorted(set(selected_invoices + references)):
+		previous_mute = frappe.flags.mute_messages
+		if name not in selected_invoices:
+			frappe.flags.mute_messages = True
+		try:
+			invoice = frappe.get_doc("Sales Invoice", name)
+			require_document_permission(invoice, "read")
+			if not invoice.get("update_stock"):
+				resolved_notes = invoice_delivery_notes(
+					request, invoice, lock=lock and name in selected_invoices
+				)
+				if name in selected_invoices:
+					from vuna_transport.services.execution.return_source_items_service import _available_items
+
+					resolved_notes = [
+						note
+						for note in resolved_notes
+						if next(iter(_available_items(request, note)), None) is not None
+					]
+					if not resolved_notes:
+						frappe.throw(
+							_("This invoice has no remaining returnable stock in its Delivery Notes.")
+						)
+				invoices[name], notes[name] = invoice, resolved_notes
+		except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError):
+			if name in selected_invoices:
+				raise
+			# Previously resolved invoice references are optional draft context,
+			# not a new prerequisite for returning valid Delivery Note stock.
+		finally:
+			frappe.flags.mute_messages = previous_mute
+	# Preserve existing Delivery Note row identities and pickup-address edits.
+	existing = {
+		(row.document_type, row.source_document): row for row in request.get("source_documents") or []
+	}
+	resolved, seen = [], set()
+	for kind, name in keys:
+		physical = (
+			[("Delivery Note", doc.name) for doc in notes[name]]
+			if name in notes and kind == "Sales Invoice"
+			else [(kind, name)]
+		)
+		for key in physical:
+			if key in seen:
+				continue
+			seen.add(key)
+			resolved.append(existing.get(key) or {"document_type": key[0], "source_document": key[1]})
+	kept = [
+		name
+		for name in dict.fromkeys(references + selected_invoices)
+		if name in invoices and any(("Delivery Note", note.name) in seen for note in notes[name])
+	]
+	request.set("source_documents", [])
+	for row in resolved:
+		request.append("source_documents", row)
+	request.set("invoice_references", [])
+	for name in kept:
+		request.append("invoice_references", {"sales_invoice": name})
+
+
 def resolve_source_documents(request, *, lock=False):
 	"""Validate manual source selection for the upcoming Get Items workflow."""
 	require_company_access(request.company)
+	keys = source_keys(request)
+	_expand_invoice_sources(request, keys, lock=lock)
 	keys = source_keys(request)
 	if not keys:
 		frappe.throw(_("Add at least one source document."))

@@ -31,6 +31,10 @@ SOURCE_FIELDS = {
 }
 
 
+def _is_stock_item(item_code):
+	return bool(frappe.get_cached_value("Item", item_code, "is_stock_item"))
+
+
 def _check_draft_access(request):
 	if request.docstatus != 0 or request.get("proof_of_delivery") or request.get("shipment_diversion"):
 		frappe.throw(_("Get Items is only available for manual draft returns."))
@@ -61,6 +65,8 @@ def _source_rows(request, sources):
 				_("Each return item must belong to one selected source document. Remove stale items first.")
 			)
 		source, original = owners[links[0]]
+		if source.doctype in ("Delivery Note", "Sales Invoice") and not _is_stock_item(original.item_code):
+			frappe.throw(_("Only stock items from the selected delivery documents can be returned."))
 		key = (*links[0], (row.get("batch_no") or "") if source.doctype == "Stock Entry" else "")
 		if key in seen:
 			frappe.throw(
@@ -274,6 +280,12 @@ def _depot_reservations(request, source):
 
 def _available_items(request, source):
 	exclude = None if request.is_new() else request.name
+	if source.doctype == "Sales Invoice" and source.get("update_stock") == 0:
+		from vuna_transport.services.execution.return_reference_service import invoice_delivery_notes
+
+		for note in invoice_delivery_notes(request, source):
+			yield from _available_items(request, note)
+		return
 	if source.doctype == "Stock Entry":
 		reserved = _depot_reservations(request, source)
 		for option in source_options(source, request.source_warehouse):
@@ -295,6 +307,8 @@ def _available_items(request, source):
 				yield option
 		return
 	for original in source.items:
+		if not _is_stock_item(original.item_code):
+			continue
 		remaining = (
 			returns.get_remaining_returnable_quantity(original.name, exclude)
 			if source.doctype == "Delivery Note"

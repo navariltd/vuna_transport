@@ -84,6 +84,15 @@ class TestSourcePickupAddresses(TestCase):
 		with self.assertRaisesRegex(ValueError, "linked to the Return Request customer"):
 			self.original_address_check("Other Branch", "Customer")
 
+	def test_approved_invoice_references_cannot_be_rewritten_through_api(self):
+		self.request.invoice_references = [Row(sales_invoice="SI-1")]
+		previous = deepcopy(self.request)
+		previous.docstatus = 1
+		self.request.get_doc_before_save = lambda: previous
+		self.request.invoice_references = [Row(sales_invoice="OTHER-INVOICE")]
+		with self.assertRaisesRegex(ValueError, "Approved invoice references cannot change"):
+			service.guard_approved_addresses(self.request)
+
 	def test_submitted_snapshot_does_not_follow_later_source_changes(self):
 		service.refresh_source_addresses(self.request, self.sources)
 		previous = deepcopy(self.request)

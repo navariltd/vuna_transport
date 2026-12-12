@@ -105,6 +105,10 @@ def guard_approved_addresses(request):
 				"Approved return sources and pickup addresses cannot change after submission. Cancel and amend the request instead."
 			)
 		)
+	if [row.get("sales_invoice") for row in previous.get("invoice_references") or []] != [
+		row.get("sales_invoice") for row in request.get("invoice_references") or []
+	]:
+		frappe.throw(_("Approved invoice references cannot change. Cancel and amend the request instead."))
 
 
 @frappe.whitelist(methods=["GET"])
@@ -114,14 +118,14 @@ def get_source_pickup_details(document_type: str, source_document: str, customer
 		frappe.throw(_("Select a customer Delivery Note or stock-updating Sales Invoice."))
 	source = frappe.get_doc(document_type, source_document)
 	require_document_permission(source, "read")
-	if (
-		source.company != company
-		or source.customer != customer
-		or source.docstatus != 1
-		or source.is_return
-		or (document_type == "Sales Invoice" and not source.update_stock)
-	):
+	if source.company != company or source.customer != customer or source.docstatus != 1 or source.is_return:
 		frappe.throw(_("Select a submitted stock document for this customer and company."))
+	if document_type == "Sales Invoice" and not source.update_stock:
+		from vuna_transport.services.execution.return_reference_service import invoice_delivery_notes
+
+		invoice_delivery_notes(frappe._dict(company=company, customer=customer), source)
+		# Get Items expands each Delivery Note with its own delivery address.
+		return {"shipping_address": None, "pickup_address": None}
 	address = source.get("shipping_address_name")
 	if address:
 		validate_customer_address(address, customer)
