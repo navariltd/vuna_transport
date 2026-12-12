@@ -44,6 +44,13 @@ class TestReturnWarehouseDefaults(unittest.TestCase):
 
 
 class TestReturnInspectionCancellation(unittest.TestCase):
+	def setUp(self):
+		self.enterContext(
+			patch(
+				"vuna_transport.services.execution.inspection_transfer_service.guard_inspection_cancellation"
+			)
+		)
+
 	def test_no_disposition_entry_does_not_require_reversing_receipt_or_request(self):
 		with patch.object(inspections, "frappe") as framework:
 			inspections.validate_return_inspection_cancellation(frappe._dict(stock_entry=None))

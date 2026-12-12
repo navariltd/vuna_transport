@@ -364,8 +364,11 @@ def build_legacy_reference_metadata(request):
 		if doc.get("company") and doc.company != request.company:
 			warnings.append(_("Linked {0} {1} belongs to another company.").format(kind, name))
 			continue
-		if kind == "Return Inspection" and doc.get("stock_entry"):
-			pending.append(("Stock Entry", doc.stock_entry, "Stock Movement"))
+		if kind == "Return Inspection":
+			from vuna_transport.services.execution.inspection_transfer_service import transfer_names
+
+			for entry_name in transfer_names(doc):
+				pending.append(("Stock Entry", entry_name, "Stock Movement"))
 		values = {"document_type": kind, "document_name": name, "document_role": role}
 		if (
 			sources

@@ -195,8 +195,6 @@ def validate_inspection(inspection):
 			frappe.throw(_("Inspection results require positive finite quantities and Accepted or Rejected."))
 		if row.result == "Rejected" and not row.reason:
 			frappe.throw(_("Row #{0}: Rejection Reason is required.").format(row.idx))
-		if inspection.docstatus == 1 and not row.target_warehouse:
-			frappe.throw(_("Row #{0}: Select a Target Warehouse.").format(row.idx))
 		if row.target_warehouse:
 			_validate_warehouse(row.target_warehouse, stock.company)
 			if (
@@ -282,51 +280,10 @@ def item_query(
 
 
 def create_stock_entry(inspection):
-	"""Keep batch/serial outcome groups exact; never auto-select other returned lots."""
-	validate_inspection(inspection)
-	entry = frappe.new_doc("Stock Entry")
-	entry.update(
-		{
-			"company": inspection.company,
-			"purpose": "Material Transfer",
-			"stock_entry_type": "Material Transfer",
-		}
-	)
-	for result in inspection.results:
-		row = entry.append(
-			"items",
-			{
-				"item_code": result.item_code,
-				"s_warehouse": inspection.source_warehouse,
-				"t_warehouse": result.target_warehouse,
-				"qty": result.inspection_qty,
-				"transfer_qty": result.inspection_qty,
-				"uom": result.stock_uom,
-				"stock_uom": result.stock_uom,
-				"conversion_factor": 1,
-			},
-		)
-		if result.batch_no or result.serial_no:
-			serials = [serial for serial in (result.serial_no or "").splitlines() if serial]
-			bundle = frappe.get_doc(
-				{
-					"doctype": "Serial and Batch Bundle",
-					"item_code": result.item_code,
-					"company": entry.company,
-					"warehouse": inspection.source_warehouse,
-					"type_of_transaction": "Outward",
-					"voucher_type": "Stock Entry",
-					"entries": [
-						{"serial_no": serial, "batch_no": result.batch_no, "qty": -1} for serial in serials
-					]
-					if serials
-					else [{"batch_no": result.batch_no, "qty": -flt(result.inspection_qty)}],
-				}
-			).insert()
-			row.serial_and_batch_bundle = bundle.name
-	entry.insert()
-	inspection.db_set("stock_entry", entry.name, update_modified=True)
-	return entry.name
+	"""Keep callers on the same reservation-aware path as customer inspections."""
+	from vuna_transport.services.execution.return_v2_service import create_return_stock_entry
+
+	return create_return_stock_entry(inspection.name)
 
 
 def validate_stock_entry(entry, inspection):

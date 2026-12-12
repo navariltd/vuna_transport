@@ -170,7 +170,10 @@ class TestReturnFollowups(unittest.TestCase):
 		)
 		self.framework.db.get_value.return_value = "INSPECTION-1"
 		self.framework.get_doc.return_value = inspection
-		progress = service.inspection_progress(self.request)
+		with patch(
+			"vuna_transport.services.execution.inspection_transfer_service.is_disposed", return_value=False
+		):
+			progress = service.inspection_progress(self.request)
 		self.assertTrue(progress["complete"])
 		self.assertFalse(progress["disposed"])
 		self.assertEqual(progress["accepted"], {"ORIGINAL-1": 24})

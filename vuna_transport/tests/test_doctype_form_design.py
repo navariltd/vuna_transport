@@ -125,10 +125,7 @@ class TestDocTypeFormDesign(unittest.TestCase):
 	def test_draft_inspection_defaults_stay_optional(self):
 		for name in ("accepted_warehouse", "rejected_warehouse"):
 			self.assertFalse(fields("return_inspection")[name].get("reqd"))
-		self.assertEqual(
-			fields("return_inspection_result")["target_warehouse"]["mandatory_depends_on"],
-			"eval:parent.docstatus == 1",
-		)
+		self.assertFalse(fields("return_inspection_result")["target_warehouse"].get("mandatory_depends_on"))
 
 	def test_route_labels_explain_existing_units_without_converting_values(self):
 		for doctype, name in (

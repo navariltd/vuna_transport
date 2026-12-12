@@ -130,8 +130,6 @@ def _validate_return_inspection_sales_return(inspection) -> None:
 			frappe.throw(_("Row #{0}: Inspection quantity must be greater than zero.").format(row.idx))
 		if row.result == "Rejected" and not row.reason:
 			frappe.throw(_("Row #{0}: Rejection Reason is required.").format(row.idx))
-		if inspection.docstatus == 1 and not row.target_warehouse:
-			frappe.throw(_("Row #{0}: Select a Target Warehouse.").format(row.idx))
 		if row.target_warehouse:
 			_validate_warehouse(row.target_warehouse, inspection.company)
 			if row.result == "Rejected":
@@ -195,6 +193,9 @@ def validate_return_inspection(inspection) -> None:
 
 
 def validate_return_inspection_cancellation(inspection) -> None:
+	from vuna_transport.services.execution.inspection_transfer_service import guard_inspection_cancellation
+
+	guard_inspection_cancellation(inspection)
 	if not inspection.stock_entry:
 		return
 	docstatus = frappe.db.get_value("Stock Entry", inspection.stock_entry, "docstatus")
@@ -253,6 +254,11 @@ def validate_sales_return_lineage(sales_return, request) -> None:
 
 def validate_return_stock_entry(doc, method=None) -> None:
 	"""Validate the ERPNext bundle selected for a Return Inspection transfer."""
+	if doc.get("vuna_inspection_transfer") or any(row.get("vuna_return_inspection") for row in doc.items):
+		from vuna_transport.services.execution.inspection_transfer_service import validate_transfer
+
+		validate_transfer(doc)
+		return
 	inspection_name = frappe.db.get_value(
 		"Return Inspection", {"stock_entry": doc.name, "docstatus": 1}, "name"
 	)
@@ -512,15 +518,19 @@ def create_return_stock_entry(return_inspection: str) -> str:
 		status = frappe.db.get_value("Stock Entry", inspection.stock_entry, "docstatus")
 		if status is not None and status != 2:
 			return inspection.stock_entry
-	if inspection.get("receiving_stock_entry"):
-		from vuna_transport.services.execution.depot_return_inspection_service import create_stock_entry
+	from vuna_transport.services.execution.inspection_transfer_service import get_transfer_items
 
-		return create_stock_entry(inspection)
+	rows = get_transfer_items([return_inspection])
+	if not rows:
+		from vuna_transport.services.execution.inspection_transfer_service import transfer_names
 
-	grouped = defaultdict(float)
-	for row in inspection.results:
-		key = (row.item_code, row.target_warehouse, row.stock_uom, row.batch_no, row.serial_no or "")
-		grouped[key] += flt(row.inspection_qty)
+		names = transfer_names(inspection)
+		if len(names) == 1:
+			existing = frappe.get_doc("Stock Entry", names[0])
+			if existing.docstatus != 2:
+				require_document_permission(existing, "read")
+				return existing.name
+		frappe.throw(_("All inspected quantities are already reserved or transferred."))
 
 	entry = frappe.new_doc("Stock Entry")
 	entry.update(
@@ -530,25 +540,10 @@ def create_return_stock_entry(return_inspection: str) -> str:
 			"purpose": "Material Transfer",
 		}
 	)
-	for (item_code, target_warehouse, stock_uom, batch, serials), quantity in grouped.items():
-		entry.append(
-			"items",
-			{
-				"item_code": item_code,
-				"s_warehouse": inspection.source_warehouse,
-				"t_warehouse": target_warehouse,
-				"qty": quantity,
-				"transfer_qty": quantity,
-				"uom": stock_uom,
-				"stock_uom": stock_uom,
-				"conversion_factor": 1,
-				"use_serial_batch_fields": 1,
-				"batch_no": batch,
-				"serial_no": serials,
-			},
-		)
+	entry.vuna_inspection_transfer = 1
+	for row in rows:
+		entry.append("items", row)
 	entry.insert()
-	inspection.db_set("stock_entry", entry.name, update_modified=True)
 	return entry.name
 
 
@@ -558,11 +553,9 @@ def sync_return_inspection_from_stock_entry(doc, method=None) -> None:
 	)
 	if not inspection:
 		return
-	status = "Submitted"
-	frappe.db.set_value("Return Inspection", inspection.name, "status", status, update_modified=False)
-	from vuna_transport.services.execution.return_service import recalculate_return_request
+	from vuna_transport.services.execution.inspection_transfer_service import refresh_progress
 
-	recalculate_return_request(inspection.return_request)
+	refresh_progress(frappe.get_doc("Return Inspection", inspection.name))
 
 
 def prepare_return_stock_entry_removal(doc, method=None) -> None:
@@ -572,15 +565,18 @@ def prepare_return_stock_entry_removal(doc, method=None) -> None:
 	)
 	if not inspection:
 		return
+	from vuna_transport.services.execution.inspection_transfer_service import _lock, refresh_progress
+
+	_lock([inspection.name])
 	frappe.db.set_value(
 		"Return Inspection",
 		inspection.name,
-		{"stock_entry": None, "status": "Submitted"},
+		{"stock_entry": None, "status": "Pending Transfer"},
 		update_modified=False,
 	)
-	from vuna_transport.services.execution.return_service import recalculate_return_request
-
-	recalculate_return_request(inspection.return_request)
+	# Legacy vouchers lose their only backlink here; persist the released balance
+	# before that association disappears. Any cancellation failure rolls it back.
+	refresh_progress(frappe.get_doc("Return Inspection", inspection.name))
 
 
 def prepare_return_quality_inspection_removal(doc, method=None) -> None:

@@ -55,22 +55,23 @@ frappe.ui.form.on("Return Inspection", {
 			...new Set([...(frm.ignore_doctypes_on_cancel_all || []), "Return Request"]),
 		];
 		render_inspection_uom_summary(frm);
+		for (const fieldname of ["transfer_summary", "transfer_progress"])
+			frm.fields_dict?.[fieldname]?.$wrapper?.empty();
 		frm.toggle_display(
 			"sales_return",
 			!frm.doc.receiving_stock_entry && !frm.doc.sales_return_invoice
 		);
-		if (frm.doc.docstatus !== 1 || frm.doc.stock_entry) return;
+		if (frm.doc.docstatus === 1)
+			frappe
+				.require("/assets/vuna_transport/js/inspection_transfers.js")
+				.then(() => vuna_transport.inspection_transfers.progress(frm));
+		if (frm.doc.docstatus !== 1 || frm.doc.status === "Transferred") return;
 		frm.add_custom_button(
 			__("Stock Entry (Material Transfer)"),
 			() => {
-				frappe.call({
-					method: "vuna_transport.services.execution.return_v2_service.create_return_stock_entry",
-					args: { return_inspection: frm.doc.name },
-					freeze: true,
-					callback: ({ message }) => {
-						if (message) frappe.set_route("Form", "Stock Entry", message);
-					},
-				});
+				frappe
+					.require("/assets/vuna_transport/js/inspection_transfers.js")
+					.then(() => vuna_transport.inspection_transfers.create(frm));
 			},
 			__("Create")
 		);
@@ -115,20 +116,6 @@ frappe.ui.form.on("Return Inspection", {
 					__("but the received quantity is") +
 					` ${received_text}.`
 			);
-		}
-	},
-
-	before_submit(frm) {
-		const missing_warehouses = (frm.doc.results || []).filter((row) => !row.target_warehouse);
-		if (missing_warehouses.length) {
-			frappe.validated = false;
-			frappe.msgprint({
-				title: __("Missing Target Warehouse"),
-				message: __(
-					"Select a Target Warehouse for every inspection result row before submitting."
-				),
-				indicator: "orange",
-			});
 		}
 	},
 });

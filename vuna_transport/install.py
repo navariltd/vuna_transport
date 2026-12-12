@@ -25,12 +25,55 @@ def after_install():
 	ensure_item_transport_requirement()
 	ensure_sales_invoice_return_reference()
 	ensure_vehicle_inventory()
+	ensure_inspection_transfer_fields()
 	ensure_transport_uoms()
 	normalize_transport_cost_natures()
 	ensure_transport_demand_sources()
 	ensure_dispatch_scan_roles()
 	ensure_delivery_methods()
 	initialize_driver_stock_policy()
+
+
+def ensure_inspection_transfer_fields():
+	"""Install row-level inspection lineage without replacing existing custom fields."""
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	create_custom_fields(
+		{
+			"Stock Entry": [
+				{
+					"fieldname": "vuna_inspection_transfer",
+					"fieldtype": "Check",
+					"label": "Inspection Transfer",
+					"hidden": 1,
+					"read_only": 1,
+					"no_copy": 0,
+					"module": "Vuna Transport",
+				}
+			],
+			"Stock Entry Detail": [
+				{
+					"fieldname": "vuna_return_inspection",
+					"fieldtype": "Link",
+					"label": "Return Inspection",
+					"options": "Return Inspection",
+					"read_only": 1,
+					"no_copy": 0,
+					"search_index": 1,
+					"module": "Vuna Transport",
+				},
+				{
+					"fieldname": "vuna_return_inspection_result",
+					"fieldtype": "Data",
+					"label": "Inspection Result Row",
+					"hidden": 1,
+					"read_only": 1,
+					"no_copy": 0,
+					"module": "Vuna Transport",
+				},
+			],
+		}
+	)
 
 
 def ensure_vehicle_inventory():

@@ -84,11 +84,12 @@ class TestMasterLifecycle(TestCase):
 		self.framework.get_all.side_effect = (
 			lambda kind, **kwargs: [inspection] if kind == "Return Inspection" else []
 		)
-		self.framework.db.get_value.return_value = 1
-		service.guard_warehouse_removal(self.wh)
-		self.framework.db.get_value.return_value = 0
-		with self.assertRaisesRegex(ValueError, "Return Inspection INSPECT"):
+		with patch.object(service, "_inspection_pending", return_value=False) as pending:
 			service.guard_warehouse_removal(self.wh)
+			pending.assert_called_once_with("INSPECT")
+		with patch.object(service, "_inspection_pending", return_value=True):
+			with self.assertRaisesRegex(ValueError, "Return Inspection INSPECT"):
+				service.guard_warehouse_removal(self.wh)
 
 	def test_unrelated_warehouse_edit_does_not_block_existing_configuration(self):
 		self.wh.previous = Document(**self.wh.__dict__)

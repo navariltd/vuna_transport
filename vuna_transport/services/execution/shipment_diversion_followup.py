@@ -333,11 +333,9 @@ def customer_return_state(request):
 				or (len(batches) <= 1 and bool(frappe.db.exists("Quality Inspection", qi_filters)))
 			)
 			quality_complete = quality_complete and inspected
-			redistributed = bool(
-				inspection
-				and inspection.stock_entry
-				and frappe.db.get_value("Stock Entry", inspection.stock_entry, "docstatus") == 1
-			)
+			from vuna_transport.services.execution.return_service import _inspection_disposed
+
+			redistributed = bool(inspection and _inspection_disposed(inspection.name))
 			disposition_complete = disposition_complete and (redistributed or moved + 1e-6 >= qty)
 	returned = {key: _from_stock_qty(qty, items[key]) for key, qty in returned_stock.items()}
 	diverted_by_item = {

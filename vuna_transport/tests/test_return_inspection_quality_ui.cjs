@@ -58,6 +58,15 @@ test("draft inspection has no separate QI creation action or settings fetch", ()
   );
 });
 
+test("inspection submission does not require a transfer destination in advance", () => {
+  const state = form();
+  assert.equal(state.handlers.before_submit, undefined);
+  const field = definition("return_inspection_result").fields.find(
+    (row) => row.fieldname === "target_warehouse"
+  );
+  assert.ok(!field.reqd && !field.mandatory_depends_on);
+});
+
 test("inspection cancellation skips request navigation backlinks, not Stock Entries", () => {
   const state = form();
   state.frm.ignore_doctypes_on_cancel_all = ["Serial and Batch Bundle"];

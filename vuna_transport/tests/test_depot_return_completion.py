@@ -132,13 +132,12 @@ class TestDepotInspection(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			inspection.validate_inspection(self.doc)
 
-	def test_target_required_only_at_submission(self):
+	def test_target_is_an_optional_default_until_stock_transfer(self):
 		self.doc.results[0].target_warehouse = None
 		self.doc.docstatus = 0
 		inspection.validate_inspection(self.doc)
 		self.doc.docstatus = 1
-		with self.assertRaises(ValueError):
-			inspection.validate_inspection(self.doc)
+		inspection.validate_inspection(self.doc)
 
 	def test_no_duplicate_active_inspection(self):
 		self.framework.db.exists.return_value = True

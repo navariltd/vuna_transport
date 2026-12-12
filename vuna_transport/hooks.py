@@ -310,8 +310,12 @@ doc_events = {
 	},
 	"Stock Entry": {
 		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
-		"after_delete": "vuna_transport.services.execution.multi_source_return_service.sync_document",
+		"after_delete": [
+			"vuna_transport.services.execution.multi_source_return_service.sync_document",
+			"vuna_transport.services.execution.inspection_transfer_service.sync_transfer",
+		],
 		"validate": [
+			"vuna_transport.services.execution.inspection_transfer_service.validate_transfer",
 			"vuna_transport.services.execution.multi_source_return_service.validate_linked_document",
 			"vuna_transport.services.execution.shipment_diversion_documents.validate_diversion_document",
 			"vuna_transport.services.execution.warehouse_receipt_service.validate_warehouse_receipt",
@@ -334,6 +338,7 @@ doc_events = {
 			"vuna_transport.services.execution.allocation_transfer_service.guard_allocation_stock_cancellation",
 			"vuna_transport.services.execution.transfer_execution_service.guard_dispatch_cancellation",
 			"vuna_transport.services.execution.return_v2_service.prepare_return_stock_entry_removal",
+			"vuna_transport.services.execution.inspection_transfer_service.lock_transfer",
 		],
 		"on_submit": [
 			"vuna_transport.services.execution.multi_source_return_service.sync_document",
@@ -343,6 +348,7 @@ doc_events = {
 			"vuna_transport.services.execution.unplanned_pickup_service.sync_collection_stock",
 			"vuna_transport.services.execution.return_pickup_service.sync_pickup_stock",
 			"vuna_transport.services.execution.return_v2_service.sync_return_inspection_from_stock_entry",
+			"vuna_transport.services.execution.inspection_transfer_service.sync_transfer",
 			"vuna_transport.services.execution.allocation_transfer_service.sync_allocation_stock",
 			"vuna_transport.services.execution.transfer_execution_service.sync_dispatch_load_status",
 			"vuna_transport.services.execution.transfer_proof_service.sync_receipt_stock",
@@ -356,6 +362,7 @@ doc_events = {
 			"vuna_transport.services.execution.unplanned_pickup_service.sync_collection_stock",
 			"vuna_transport.services.execution.return_pickup_service.sync_pickup_stock",
 			"vuna_transport.services.execution.return_v2_service.sync_return_inspection_from_stock_entry",
+			"vuna_transport.services.execution.inspection_transfer_service.sync_transfer",
 			"vuna_transport.services.execution.allocation_transfer_service.sync_allocation_stock",
 			"vuna_transport.services.execution.transfer_execution_service.sync_dispatch_load_status",
 			"vuna_transport.services.execution.transfer_proof_service.sync_receipt_stock",
@@ -364,8 +371,12 @@ doc_events = {
 			"vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",
 			"vuna_transport.services.execution.shipment_diversion_documents.prepare_document_removal",
 			"vuna_transport.services.execution.return_v2_service.prepare_return_stock_entry_removal",
+			"vuna_transport.services.execution.inspection_transfer_service.lock_transfer",
 		],
-		"on_update": "vuna_transport.services.execution.multi_source_return_service.sync_document",
+		"on_update": [
+			"vuna_transport.services.execution.multi_source_return_service.sync_document",
+			"vuna_transport.services.execution.inspection_transfer_service.sync_transfer",
+		],
 	},
 	"Delivery Trip": {
 		"before_update_after_submit": "vuna_transport.services.execution.transport_handover_service.validate_trip_custody",
@@ -547,6 +558,7 @@ fixtures = [
 ]
 
 after_migrate = [
+	"vuna_transport.install.ensure_inspection_transfer_fields",
 	"vuna_transport.install.ensure_vehicle_inventory",
 	"vuna_transport.install.ensure_sales_invoice_return_reference",
 	"vuna_transport.install.ensure_item_transport_requirement",

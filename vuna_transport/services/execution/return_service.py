@@ -459,6 +459,12 @@ def _base_return_request_state(request):
 	}
 
 
+def _inspection_disposed(name):
+	from vuna_transport.services.execution.inspection_transfer_service import is_disposed
+
+	return is_disposed(frappe.get_doc("Return Inspection", name))
+
+
 def _get_v2_return_request_state(request):
 	"""Derive V2 progress from the linked Sales Return and inspection."""
 	if frappe.db.table_exists("Shipment Diversion") and frappe.db.exists(
@@ -504,10 +510,7 @@ def _get_v2_sales_return_state(request):
 		status = "Awaiting Return Submission"
 	elif not inspection:
 		status = "Awaiting Inspection"
-	elif (
-		not inspection.stock_entry
-		or frappe.db.get_value("Stock Entry", inspection.stock_entry, "docstatus") != 1
-	):
+	elif not _inspection_disposed(inspection.name):
 		status = "Awaiting Disposition"
 	elif _has_completed_commercial_resolution(request):
 		status = "Closed" if request.status == "Closed" else "Resolved"
