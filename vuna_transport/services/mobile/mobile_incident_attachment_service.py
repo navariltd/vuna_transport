@@ -50,4 +50,7 @@ def decode_incident_attachment(payload):
 		Image.DecompressionBombWarning,
 	):
 		frappe.throw(_("Provide a valid JPEG or PNG image no larger than 1 MiB and 16 megapixels."))
-	return filename, decoded
+	from vuna_transport.services.mobile.transport_evidence_service import sanitize_photo
+
+	clean, _extension = sanitize_photo(decoded)
+	return filename, clean

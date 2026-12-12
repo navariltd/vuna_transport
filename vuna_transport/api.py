@@ -115,6 +115,7 @@ def prepare_mobile_transport_proof(
 		_get_rejection_reasons,
 		_require_mobile_driver,
 	)
+	from vuna_transport.services.mobile.transport_evidence_service import serialize_evidence
 
 	driver = _require_mobile_driver(installation_id, device_identifier)
 	task = _lock_task(task_name)
@@ -187,6 +188,7 @@ def prepare_mobile_transport_proof(
 		"receiver_phone": proof.receiver_phone,
 		"signature": proof.signature,
 		"delivery_photo": proof.delivery_photo,
+		"evidence": serialize_evidence(proof),
 		"delivery_datetime": proof.delivery_datetime,
 		"remarks": proof.remarks,
 		"outcome": proof.outcome,
@@ -437,6 +439,9 @@ def upload_mobile_pod_file(
 	filename: str,
 	device_identifier: str | None = None,
 	content_encoding: str = "base64",
+	evidence_id: str | None = None,
+	evidence_source: str | None = None,
+	evidence_caption: str | None = None,
 ):
 	return upload_mobile_pod_attachment(
 		installation_id,
@@ -448,6 +453,9 @@ def upload_mobile_pod_file(
 		filename,
 		device_identifier,
 		content_encoding,
+		evidence_id,
+		evidence_source,
+		evidence_caption,
 	)
 
 

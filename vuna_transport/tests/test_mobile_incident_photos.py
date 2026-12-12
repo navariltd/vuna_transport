@@ -38,7 +38,10 @@ class TestIncidentPhotos(TestCase):
 					}
 				}
 			)
-			self.assertEqual(result, (filename, content))
+			self.assertEqual(result[0], filename)
+			with Image.open(BytesIO(result[1])) as clean:
+				self.assertEqual(clean.format, format_name)
+				self.assertFalse(clean.getexif())
 		self.assertIsNone(photos.decode_incident_attachment({}))
 
 	def test_unsafe_names_malformed_data_and_mime_mismatch_are_rejected(self):
@@ -86,9 +89,11 @@ class TestIncidentPhotos(TestCase):
 			}
 			response = incidents.report_mobile_trip_incident.__wrapped__("I", "TRIP", payload)
 			incident.insert.assert_called_once_with(ignore_permissions=True)
-			save.assert_called_once_with(
-				"incident.png", image_bytes(), "Vehicle Incident", "INCIDENT", is_private=1
-			)
+			save.assert_called_once()
+			args, kwargs = save.call_args
+			self.assertRegex(args[0], r"^[a-f0-9]{48}\.png$")
+			self.assertEqual(args[1:], (image_bytes(), "Vehicle Incident", "INCIDENT"))
+			self.assertEqual(kwargs, {"is_private": 1})
 			self.assertEqual(response["photo_file_url"], "/private/files/incident.png")
 			incident.insert.reset_mock()
 			save.reset_mock()

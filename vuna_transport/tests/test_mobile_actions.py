@@ -293,6 +293,24 @@ class TestMobileOfflineActionSetup(TestCase):
 		self.assertTrue(all(call.args[0] != "Item" for call in self.catalog.call_args_list))
 		self.assertFalse(result["policy"]["fuel_authorization"]["included"])
 
+	def test_standard_site_without_a_catalog_override_downloads_complete_authorized_choices(self):
+		self.catalog.side_effect = lambda doctype, **kwargs: (
+			[frappe._dict(name="GLOVES", item_name="Gloves", stock_uom="Pair")]
+			if doctype == "Item"
+			else [frappe._dict(name="Stores", warehouse_name="Stores")]
+		)
+		result = requests.get_mobile_trip_offline_action_setup("I", "TRIP", "D")
+		self.assertTrue(result["material_items_complete"])
+		self.assertFalse(result["material_items_partial"])
+		self.assertTrue(result["warehouses_complete"])
+		self.assertTrue(result["policy"]["material_request"]["offline_allowed"])
+		self.assertEqual(result["material_items"][0]["name"], "GLOVES")
+		self.assertEqual(result["request_setup"]["warehouses"][0]["name"], "Stores")
+		self.assertEqual(
+			result["policy"]["material_request"]["catalog_method"],
+			"vuna_transport.api.search_mobile_material_items",
+		)
+
 	def test_lack_of_item_permission_does_not_leak_inventory(self):
 		with patch.object(frappe, "has_permission", return_value=False):
 			result = requests.get_mobile_trip_offline_action_setup("I", "TRIP")

@@ -181,6 +181,10 @@ def get_mobile_trip_incidents(installation_id, trip_name, device_identifier=None
 		limit_page_length=100,
 		ignore_permissions=True,
 	)
+	from vuna_transport.services.mobile.transport_evidence_service import serialize_evidence
+
+	for incident in incidents:
+		incident["evidence"] = serialize_evidence(frappe.get_doc("Vehicle Incident", incident.name))
 	return {
 		"trip": {"name": trip.name, "vehicle": _trip_vehicle(trip)},
 		"incident_types": INCIDENT_TYPES,
@@ -214,7 +218,13 @@ def report_mobile_trip_incident(
 	if len(description) > 4000:
 		frappe.throw(_("Incident description cannot exceed 4,000 characters."))
 	from vuna_transport.services.mobile.mobile_incident_attachment_service import decode_incident_attachment
+	from vuna_transport.services.mobile.transport_evidence_service import (
+		append_photo,
+		prepare_attachments,
+		serialize_evidence,
+	)
 
+	attachments = prepare_attachments(payload)
 	attachment = decode_incident_attachment(payload)
 
 	stop = None
@@ -252,13 +262,24 @@ def report_mobile_trip_incident(
 	incident.insert(ignore_permissions=True)
 	photo_url = None
 	if attachment:
+		import secrets
+
 		from frappe.utils.file_manager import save_file
 
 		filename, content = attachment
-		photo = save_file(filename, content, "Vehicle Incident", incident.name, is_private=1)
+		extension = ".png" if filename.lower().endswith(".png") else ".jpg"
+		photo = save_file(
+			secrets.token_hex(24) + extension, content, "Vehicle Incident", incident.name, is_private=1
+		)
 		photo_url = photo.file_url
+	if attachments:
+		for row, clean, extension, digest in attachments:
+			append_photo(incident, row, clean, extension, digest)
+		incident.save(ignore_permissions=True)
 	incident.add_comment("Info", _("Reported from the driver app by {0}.").format(driver.full_name))
 	response = {"incident": incident.name, "created": True}
+	if attachments:
+		response["evidence"] = serialize_evidence(incident)
 	if photo_url:
 		response["photo_file_url"] = photo_url
 	return response

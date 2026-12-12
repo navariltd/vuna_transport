@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import re
 
 import frappe
@@ -480,6 +481,18 @@ def prepare_mobile_proof_of_delivery(installation_id, trip_name, stop_name, devi
 	driver = _require_mobile_driver(installation_id, device_identifier)
 	trip = _get_assigned_trip(trip_name, driver.name)
 	stop = _get_trip_stop(trip.name, stop_name)
+	submitted_name = frappe.db.get_value(
+		"Proof of Delivery",
+		{
+			"delivery_trip": trip.name,
+			"delivery_stop": stop_name,
+			"transport_trip_task": ["is", "not set"],
+			"docstatus": 1,
+		},
+		"name",
+	)
+	if submitted_name:
+		return _serialize_pod(frappe.get_doc("Proof of Delivery", submitted_name))
 	_record_mobile_stop_arrival(trip, stop)
 	pod_name = create_proof_of_delivery(trip.name, stop_name)
 	return _serialize_pod(frappe.get_doc("Proof of Delivery", pod_name))
@@ -500,6 +513,7 @@ def submit_mobile_proof_of_delivery(
 	request_id = (payload.get("request_id") or "").strip()
 	if not MOBILE_REQUEST_ID_PATTERN.fullmatch(request_id):
 		frappe.throw(_("A valid mobile request ID is required."))
+	payload_digest = hashlib.sha256(frappe.as_json(payload).encode()).hexdigest()
 	existing_name = frappe.db.get_value(
 		"Proof of Delivery",
 		{"mobile_request_id": request_id, "docstatus": ["!=", 2]},
@@ -510,6 +524,8 @@ def submit_mobile_proof_of_delivery(
 		if existing.delivery_trip != trip.name or existing.delivery_stop != stop_name:
 			frappe.throw(_("This mobile request ID belongs to another delivery."))
 		if existing.docstatus == 1:
+			if existing.get("payload_hash") and existing.payload_hash != payload_digest:
+				frappe.throw(_("This request ID has already been used with different proof data."))
 			return _mobile_pod_submission_response(
 				existing,
 				installation_id,
@@ -535,9 +551,16 @@ def submit_mobile_proof_of_delivery(
 	pod.delivery_datetime = now_datetime()
 	pod.remarks = payload.get("remarks")
 	pod.notes = payload.get("notes")
-	pod.signature = payload.get("signature")
-	pod.delivery_photo = payload.get("delivery_photo")
+	from vuna_transport.services.mobile.transport_evidence_service import (
+		apply_evidence,
+		apply_legacy_attachments,
+	)
+
+	apply_legacy_attachments(pod, payload)
+	if "evidence" in payload:
+		apply_evidence(pod, payload["evidence"])
 	pod.mobile_request_id = request_id
+	pod.payload_hash = payload_digest
 	from vuna_transport.services.mobile.location_evidence import apply_device_location
 
 	apply_device_location(pod, payload)
@@ -592,6 +615,9 @@ def upload_mobile_pod_attachment(
 	filename,
 	device_identifier=None,
 	content_encoding="base64",
+	evidence_id=None,
+	evidence_source=None,
+	evidence_caption=None,
 ):
 	"""Attach one private signature or delivery photo to an assigned draft POD."""
 	driver = _require_mobile_driver(installation_id, device_identifier)
@@ -600,6 +626,10 @@ def upload_mobile_pod_attachment(
 	pod = frappe.get_doc("Proof of Delivery", pod_name)
 	if pod.delivery_trip != trip.name or pod.delivery_stop != stop_name or pod.docstatus != 0:
 		frappe.throw(_("Attachments can only be added to this stop's draft Proof of Delivery."))
+	if attachment_type == "evidence":
+		from vuna_transport.services.mobile.transport_evidence_service import upload_evidence
+
+		return upload_evidence(pod, content, content_encoding, evidence_id, evidence_source, evidence_caption)
 	fieldname = {"signature": "signature", "delivery_photo": "delivery_photo"}.get(attachment_type)
 	if not fieldname:
 		frappe.throw(_("Unsupported Proof of Delivery attachment type."))
@@ -615,6 +645,13 @@ def upload_mobile_pod_attachment(
 		frappe.throw(_("The attachment data is invalid."))
 	if len(file_content) > 8 * 1024 * 1024:
 		frappe.throw(_("Proof of Delivery attachments cannot exceed 8 MB."))
+	if attachment_type == "delivery_photo":
+		import secrets
+
+		from vuna_transport.services.mobile.transport_evidence_service import decode_photo
+
+		file_content, extension, _digest = decode_photo(content, content_encoding, max_bytes=8 * 1024 * 1024)
+		filename = secrets.token_hex(24) + extension
 
 	# A mobile request can be retried when the upload response is interrupted. Reuse
 	# an identical field attachment instead of creating another File record.
@@ -817,6 +854,8 @@ def _has_map_coordinates(latitude, longitude):
 
 
 def _serialize_pod(pod):
+	from vuna_transport.services.mobile.transport_evidence_service import serialize_evidence
+
 	return {
 		"name": pod.name,
 		"docstatus": pod.docstatus,
@@ -835,6 +874,7 @@ def _serialize_pod(pod):
 		"notes": pod.notes,
 		"signature": pod.signature,
 		"delivery_photo": pod.delivery_photo,
+		"evidence": serialize_evidence(pod),
 		"rejection_reasons": _get_rejection_reasons(),
 		"items": [
 			{

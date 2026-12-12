@@ -87,7 +87,8 @@ def durable_mobile_action(action):
 				if not isinstance(payload, dict):
 					frappe.throw(_("Mobile action payload must be an object."))
 				payload = dict(payload)
-				payload_limit = 4 * 1024 * 1024 if action == "report_incident" else 250_000
+				# Ten base64 photos of 1 MiB each, plus bounded incident metadata.
+				payload_limit = 14 * 1024 * 1024 if action == "report_incident" else 250_000
 				if len(frappe.as_json(payload).encode()) > payload_limit:
 					frappe.throw(_("Mobile action payload is too large."))
 				values["payload"] = payload

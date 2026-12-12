@@ -50,6 +50,7 @@
     "column_break_dbvk",
     "signature",
     "delivery_photo",
+    "evidence",
     "collection_review_section",
     "collection_review_status",
     "collection_reported_at",
@@ -475,6 +476,13 @@
       "label": "Delivery Photo"
     },
     {
+      "fieldname": "evidence",
+      "fieldtype": "Table",
+      "label": "Photo Evidence",
+      "options": "Transport Evidence",
+      "no_copy": 1
+    },
+    {
       "fieldname": "items",
       "fieldtype": "Table",
       "label": "Delivered Items",
@@ -550,7 +558,7 @@
       "link_fieldname": "proof_of_delivery"
     }
   ],
-  "modified": "2026-12-11 11:30:16.620640",
+  "modified": "2026-12-12 09:17:02.544679",
   "modified_by": "Administrator",
   "module": "Vuna Transport",
   "name": "Proof of Delivery",
