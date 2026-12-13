@@ -38,6 +38,31 @@ frappe.ui.form.on("Vehicle", {
 	},
 
 	refresh(frm) {
+		const has_structure = !frm.is_new() && Boolean(frm.doc.vuna_transport_cost_structure);
+		frm.set_df_property("vuna_transport_cost_structure", "read_only", has_structure ? 1 : 0);
+		if (
+			has_structure &&
+			frm.perm?.[0]?.write &&
+			frappe.model.can_create("Vehicle Cost Structure Change")
+		) {
+			frm.add_custom_button(
+				__("Change Cost Structure"),
+				() => {
+					if (frm.is_dirty()) {
+						frappe.msgprint(
+							__("Save the Vehicle before changing its cost structure.")
+						);
+						return;
+					}
+					frappe.new_doc("Vehicle Cost Structure Change", {
+						vehicle: frm.doc.name,
+						company: frm.doc.company,
+						previous_cost_structure: frm.doc.vuna_transport_cost_structure,
+					});
+				},
+				__("Actions")
+			);
+		}
 		if (!frm.is_new()) {
 			const label = frm.doc.vuna_disabled ? __("Enable Vehicle") : __("Disable Vehicle");
 			const button = frm.add_custom_button(

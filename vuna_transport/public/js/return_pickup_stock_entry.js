@@ -12,6 +12,36 @@ frappe.ui.form.on("Stock Entry", {
 		}
 	},
 	async refresh(frm) {
+		if (frm.doc.vuna_inspection_transfer)
+			frm.ignore_doctypes_on_cancel_all = [
+				...new Set([...(frm.ignore_doctypes_on_cancel_all || []), "Return Request"]),
+			];
+		if (frm.doc.docstatus === 0 && frm.doc.vuna_inspection_transfer)
+			frm.add_custom_button(
+				__("Split Inspection Quantity"),
+				() => {
+					frappe
+						.require("/assets/vuna_transport/js/inspection_transfers.js")
+						.then(() => vuna_transport.inspection_transfers.split(frm));
+				},
+				__("Actions")
+			);
+		if (
+			frm.doc.docstatus === 0 &&
+			frm.doc.purpose === "Material Transfer" &&
+			!frm.doc.add_to_transit &&
+			!frm.doc.outgoing_stock_entry
+		) {
+			frm.add_custom_button(
+				__("Return Inspections"),
+				() => {
+					frappe
+						.require("/assets/vuna_transport/js/inspection_transfers.js")
+						.then(() => vuna_transport.inspection_transfers.get_items(frm));
+				},
+				__("Get Items From")
+			);
+		}
 		if (frm.doc.vuna_shipment_diversion)
 			frappe
 				.require("/assets/vuna_transport/js/shipment_diversion_trip_actions.js")

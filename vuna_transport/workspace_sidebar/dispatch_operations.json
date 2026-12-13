@@ -161,6 +161,18 @@
   {
    "child": 1,
    "collapsible": 1,
+   "icon": "warehouse",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "Transport Handovers",
+   "link_to": "Transport Handover",
+   "link_type": "DocType",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "collapsible": 1,
    "icon": "list-checks",
    "indent": 0,
    "keep_closed": 0,
@@ -542,7 +554,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-05 14:37:31.957571",
+ "modified": "2026-12-10 15:21:52.135403",
  "modified_by": "Administrator",
  "name": "Dispatch Operations",
  "owner": "Administrator",

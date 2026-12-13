@@ -4,7 +4,14 @@ import frappe
 from frappe import _
 
 CLOSED_LOAD_STATUSES = ("Completed", "Completed with Exceptions", "Cancelled")
-LOCKABLE_DOCTYPES = {"Transport Load", "Vehicle", "Driver"}
+LOCKABLE_DOCTYPES = {
+	"Transport Load",
+	"Vehicle",
+	"Driver",
+	"Delivery Trip",
+	"Delivery Note",
+	"Transport Handover",
+}
 
 ALLOWED_LOAD_STATUS_TRANSITIONS = {
 	"Draft": {

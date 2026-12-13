@@ -11,6 +11,18 @@ frappe.ui.form.on("Sales Order", {
 		}));
 	},
 	refresh(frm) {
+		const progress = frm.fields_dict?.vuna_transport_progress_html;
+		if (progress) {
+			progress.$wrapper.text(__("Loading transport progress…"));
+			frappe
+				.require("/assets/vuna_transport/js/transport_progress.js")
+				.then(() => vuna_transport.transport_progress.refresh(frm))
+				.catch(() =>
+					progress.$wrapper.text(
+						__("Transport progress could not be loaded. Refresh to retry.")
+					)
+				);
+		}
 		if (frm.doc.docstatus !== 1) return;
 
 		frappe

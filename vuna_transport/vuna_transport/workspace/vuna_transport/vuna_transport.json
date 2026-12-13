@@ -117,7 +117,7 @@
   {
    "label": "Transport",
    "type": "Card Break",
-   "link_count": 10
+   "link_count": 11
   },
   {
    "hidden": 0,
@@ -195,6 +195,16 @@
    "label": "Delivery Trip",
    "link_count": 0,
    "link_to": "Delivery Trip",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Transport Handovers",
+   "link_count": 0,
+   "link_to": "Transport Handover",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
@@ -380,7 +390,7 @@
    "is_query_report": 1
   }
  ],
- "modified": "2026-12-05 14:37:31.957571",
+ "modified": "2026-12-10 15:21:52.135403",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Vuna Transport",

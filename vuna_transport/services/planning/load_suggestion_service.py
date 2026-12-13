@@ -26,6 +26,7 @@ from vuna_transport.services.planning.delivery_load_service import (
 )
 from vuna_transport.services.planning.dispatch_filter_service import (
 	as_filter_conditions,
+	configured_filter_conditions,
 	validate_additional_filters,
 	validate_configured_filters,
 )
@@ -274,15 +275,7 @@ def _get_plannable_orders(
 	if constituency:
 		filters["constituency"] = constituency
 	if planning_filters:
-		for fieldname in (
-			"delivery_group",
-			"transport_compatibility_group",
-			"preferred_route",
-			"maximum_vehicle_category",
-			"transport_handling_profile",
-		):
-			if planning_filters.get(fieldname):
-				filters[fieldname] = planning_filters[fieldname]
+		additional_filters = list(additional_filters or []) + configured_filter_conditions(planning_filters)
 		delivery_address = delivery_address or planning_filters.get("delivery_address")
 		territory = territory or planning_filters.get("territory")
 		county = county or planning_filters.get("county")

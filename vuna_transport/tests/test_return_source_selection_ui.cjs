@@ -75,7 +75,7 @@ test("customer and depot returns expose only their supported source types", () =
   );
 });
 
-test("customer invoice sources require submitted stock-updating invoices for that customer and company", () => {
+test("customer invoice sources allow submitted non-stock invoices for delivery-note resolution", () => {
   const state = fixture();
   state.selected.document_type = "Sales Invoice";
   const filters = state.queries.source_document(
@@ -87,7 +87,21 @@ test("customer invoice sources require submitted stock-updating invoices for tha
   assert.equal(filters.company, "Company");
   assert.equal(filters.docstatus, 1);
   assert.equal(filters.is_return, 0);
-  assert.equal(filters.update_stock, 1);
+  assert.equal(filters.update_stock, undefined);
+});
+
+test("resolved invoice references stay visible as read-only links without replacing physical source rows", () => {
+  const parent = definition("return_request");
+  const reference = parent.fields.find(
+    (field) => field.fieldname === "invoice_references"
+  );
+  assert.equal(reference.fieldtype, "Table MultiSelect");
+  assert.equal(reference.read_only, 1);
+  assert.equal(reference.options, "Return Request Invoice");
+  const child = definition("return_request_invoice");
+  assert.equal(child.istable, 1);
+  assert.equal(child.fields[0].fieldtype, "Link");
+  assert.equal(child.fields[0].options, "Sales Invoice");
 });
 
 test("a stale incompatible source type cannot browse documents", () => {
@@ -199,7 +213,7 @@ test("exclusions are type-specific and update immediately when a source row is r
     "NEW"
   ).filters;
   assert.deepEqual(Array.from(filters.name[1]), ["SI-1"]);
-  assert.equal(filters.update_stock, 1);
+  assert.equal(filters.update_stock, undefined);
   state.frm.doc.source_documents.splice(1, 1);
   filters = state.queries.source_document(state.frm.doc, "Row", "NEW").filters;
   assert.equal(filters.name, undefined);

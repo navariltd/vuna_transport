@@ -13,6 +13,9 @@ class TestReturnSourceSearch(unittest.TestCase):
 	def setUp(self):
 		self.framework = self.enterContext(patch.object(service, "frappe"))
 		self.framework._dict = frappe._dict
+		self.framework.flags.mute_messages = False
+		self.framework.ValidationError = frappe.ValidationError
+		self.framework.PermissionError = frappe.PermissionError
 		self.framework.parse_json.side_effect = frappe.parse_json
 		self.framework.throw.side_effect = ValueError
 		self.permissions = self.enterContext(patch.object(service, "require_document_permission"))
@@ -70,11 +73,23 @@ class TestReturnSourceSearch(unittest.TestCase):
 		self.assertFalse(request.is_new())
 		self.permissions.assert_called_once()
 
-	def test_stock_updating_invoices_and_selected_source_exclusions_are_preserved(self):
+	def test_invoice_search_allows_delivery_backed_invoices_and_preserves_source_exclusions(self):
 		self.search(kind="Sales Invoice", exclude_documents=["SI-1"])
 		conditions = self.framework.get_list.call_args.kwargs["filters"]
-		self.assertIn(["update_stock", "=", 1], conditions)
+		self.assertNotIn(["update_stock", "=", 1], conditions)
 		self.assertIn(["name", "not in", ["SI-1"]], conditions)
+
+	def test_invoice_picker_omits_missing_stock_or_unreadable_delivery_notes(self):
+		def available(request, source):
+			if source.name == "FULL":
+				raise frappe.ValidationError("No delivered stock")
+			if source.name == "RESERVED":
+				raise frappe.PermissionError("No access to linked Delivery Note")
+			return iter([{"requested_return_qty": 1}])
+
+		self.items.side_effect = available
+		self.assertEqual(self.search(kind="Sales Invoice"), [["PARTIAL"], ["UNRETURNED"]])
+		self.assertFalse(self.framework.flags.mute_messages)
 
 	def test_depot_search_checks_pickup_warehouse_and_remaining_items(self):
 		original = self.framework.get_doc.side_effect

@@ -701,6 +701,14 @@ def submit_mobile_transfer_proof(installation_id, task_name, payload, device_ide
 	proof.received_by = str(data.get("received_by") or data.get("confirmed_by") or "")[:140]
 	proof.receiver_phone = str(data.get("receiver_phone") or "")[:140]
 	proof.remarks = str(data.get("remarks") or "")[:4000]
+	from vuna_transport.services.mobile.transport_evidence_service import (
+		apply_evidence,
+		apply_legacy_attachments,
+	)
+
+	apply_legacy_attachments(proof, data)
+	if "evidence" in data:
+		apply_evidence(proof, data["evidence"])
 	proof.mobile_request_id, proof.payload_hash = key, digest
 	from vuna_transport.services.mobile.location_evidence import apply_device_location
 
