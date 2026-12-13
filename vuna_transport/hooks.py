@@ -175,6 +175,7 @@ doc_events = {
 		"validate": "vuna_transport.services.routing.location_service.synchronize_address_location",
 	},
 	"Sales Order": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"validate": [
 			"vuna_transport.services.execution.multi_source_return_service.validate_linked_document",
 			"vuna_transport.services.demand.delivery_method_service.validate_sales_order_delivery_method",
@@ -205,8 +206,12 @@ doc_events = {
 		"after_delete": "vuna_transport.services.execution.multi_source_return_service.sync_document",
 	},
 	"Delivery Note": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
-		"after_delete": "vuna_transport.services.execution.multi_source_return_service.sync_document",
+		"after_delete": [
+			"vuna_transport.services.execution.multi_source_return_service.sync_document",
+			"vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		],
 		"validate": [
 			"vuna_transport.services.execution.multi_source_return_service.validate_linked_document",
 			"vuna_transport.services.execution.lineage_service.populate_delivery_note_delivery_links",
@@ -379,6 +384,7 @@ doc_events = {
 		],
 	},
 	"Delivery Trip": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"before_update_after_submit": "vuna_transport.services.execution.transport_handover_service.validate_trip_custody",
 		"before_cancel": [
 			"vuna_transport.services.execution.transport_handover_service.guard_trip_removal",
@@ -428,12 +434,16 @@ doc_events = {
 			"vuna_transport.services.execution.lineage_service.unlink_delivery_trip",
 			"vuna_transport.services.execution.trip_task_service.remove_draft_tasks",
 		],
-		"after_delete": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
+		"after_delete": [
+			"vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
+			"vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		],
 	},
 	"Expense Claim": {
 		"on_update": "vuna_transport.services.mobile.mobile_notification_service.notify_expense_claim",
 	},
 	"Proof of Delivery": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"on_submit": [
 			"vuna_transport.services.execution.trip_task_service.sync_task_execution",
 			"vuna_transport.services.execution.shipment_diversion_execution.sync_diversion_execution",
@@ -482,11 +492,19 @@ doc_events = {
 		"on_cancel": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
 	},
 	"Transport Load": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		"after_delete": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"before_cancel": "vuna_transport.services.execution.trip_task_service.guard_task_source_cancellation",
 		"on_update": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
 	},
 	"Transport Demand": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		"after_delete": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"before_cancel": "vuna_transport.services.execution.trip_task_service.guard_task_source_cancellation",
+	},
+	"Delivery Order": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		"after_delete": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 	},
 	"Asset": {
 		"on_update": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
@@ -558,6 +576,7 @@ fixtures = [
 ]
 
 after_migrate = [
+	"vuna_transport.install.ensure_sales_order_transport_progress",
 	"vuna_transport.install.ensure_inspection_transfer_fields",
 	"vuna_transport.install.ensure_vehicle_inventory",
 	"vuna_transport.install.ensure_sales_invoice_return_reference",

@@ -112,6 +112,9 @@ def complete_mobile_delivery_trip(
 		trip.add_comment(
 			"Info", _("Trip completion confirmed from the driver app by {0}.").format(driver.full_name)
 		)
+	from vuna_transport.services.planning.source_transport_progress_service import sync_document
+
+	sync_document(trip)
 	return _execution_response(trip)
 
 
