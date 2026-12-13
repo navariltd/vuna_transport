@@ -108,7 +108,6 @@ def sync_demand_allocations(names):
 		if (
 			demand.get("movement_type") == "Customer Delivery"
 			and demand.get("source_document_type") == "Sales Order"
-			and status != "Closed"
 		):
 			from vuna_transport.services.execution.customer_reference_service import recompute_native_demand
 
