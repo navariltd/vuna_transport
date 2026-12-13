@@ -189,6 +189,7 @@ def guard_cost_structure_removal(doc, method=None):
 		_blocked(doc.name, "Vehicle", names[0], cost_structure=True)
 	for kind, fields in (
 		("Transport Cost Structure Assignment", ("cost_structure",)),
+		("Vehicle Cost Structure Change", ("previous_cost_structure", "new_cost_structure")),
 		("Vehicle Allocation", ("cost_structure",)),
 		("Delivery Trip", ("vuna_route_cost_structure",)),
 	):

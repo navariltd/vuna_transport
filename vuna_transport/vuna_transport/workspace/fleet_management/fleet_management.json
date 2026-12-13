@@ -172,7 +172,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Transport Costs",
-   "link_count": 3,
+   "link_count": 4,
    "onboard": 0,
    "type": "Card Break"
   },
@@ -202,6 +202,16 @@
    "label": "Cost Structure Assignments",
    "link_count": 0,
    "link_to": "Transport Cost Structure Assignment",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Vehicle Cost Structure Change",
+   "link_count": 0,
+   "link_to": "Vehicle Cost Structure Change",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
@@ -351,7 +361,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-08 15:11:21.178957",
+ "modified": "2026-12-13 11:22:48.321024",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Fleet Management",

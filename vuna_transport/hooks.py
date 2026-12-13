@@ -471,6 +471,7 @@ doc_events = {
 	},
 	"Vehicle": {
 		"validate": [
+			"vuna_transport.services.fleet.vehicle_cost_structure_service.guard_vehicle_change",
 			"vuna_transport.services.fleet.fleet_service.validate_vehicle",
 			"vuna_transport.services.execution.vehicle_inventory_service.validate_vehicle_warehouse",
 		],

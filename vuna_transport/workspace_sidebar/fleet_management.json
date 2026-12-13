@@ -274,6 +274,14 @@
    "type": "Link"
   },
   {
+   "child": 1,
+   "icon": "history",
+   "label": "Vehicle Cost Structure Change",
+   "link_to": "Vehicle Cost Structure Change",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
    "child": 0,
    "collapsible": 1,
    "icon": "shield-alert",
@@ -414,7 +422,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-03 10:25:39.790925",
+ "modified": "2026-12-13 11:22:48.321024",
  "modified_by": "Administrator",
  "name": "Fleet Management",
  "owner": "Administrator",
