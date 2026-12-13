@@ -292,7 +292,7 @@ def clear_route_costs(allocation):
 		"cost_warnings",
 	):
 		allocation.set(field, None)
-	allocation.set("cost_breakdown", [])
+	allocation.set("cost_breakdown", frappe.as_json([]))
 
 
 def require_approved_route(allocation, loads=None):

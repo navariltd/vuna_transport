@@ -149,5 +149,5 @@ def snapshot_transport_cost(allocation):
 	allocation.estimated_full_cost = result.get("estimated_full_cost")
 	allocation.estimated_cost_currency = result.get("currency")
 	allocation.estimated_on = now_datetime()
-	allocation.cost_breakdown = result.get("components") or []
+	allocation.cost_breakdown = frappe.as_json(result.get("components") or [])
 	allocation.cost_warnings = "\n".join(result.get("warnings") or [])
