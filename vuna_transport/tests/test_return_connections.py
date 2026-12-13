@@ -1,10 +1,12 @@
 """Return Connections resolve vouchers, not a single request header or item rows."""
 
+import inspect
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
 import frappe
+from frappe.utils.typing_validations import transform_parameter_types
 
 from vuna_transport.services.execution import return_connections_service as service
 from vuna_transport.vuna_transport.doctype.return_request.return_request_dashboard import get_data
@@ -81,12 +83,30 @@ class TestReturnConnections(TestCase):
 	def test_only_this_doctype_and_configured_connections_are_accepted(self):
 		with self.assertRaises(ValueError):
 			service.get_open_count("Sales Order", "RR")
-		for items in ({"Stock Entry": 1}, [{}]):
-			with self.subTest(items=items), self.assertRaises(ValueError):
-				service.get_open_count("Return Request", "RR", items)
 		self.standard.reset_mock()
 		service.get_open_count("Return Request", "RR", ["User", "Proof of Delivery"])
 		self.standard.assert_called_once_with("Return Request", "RR", items=["Proof of Delivery"])
+		self.stock.assert_not_called()
+
+	def test_invalid_decoded_connection_types_are_rejected_before_querying_connections(self):
+		# Strings pass the API type boundary; decoded values still need validation.
+		for items in ('{"Stock Entry": 1}', "[{}]"):
+			with self.subTest(items=items), self.assertRaises(ValueError):
+				service.get_open_count("Return Request", "RR", items)
+		self.standard.assert_not_called()
+		self.stock.assert_not_called()
+
+	def test_invalid_raw_connection_types_are_rejected_by_the_api_type_boundary(self):
+		# Exercise Frappe's boundary explicitly, even outside its request/test runner.
+		for items in ({"Stock Entry": 1}, [{}]):
+			with self.subTest(items=items), self.assertRaises(frappe.FrappeTypeError):
+				transform_parameter_types(
+					inspect.unwrap(service.get_open_count),
+					(),
+					{"doctype": "Return Request", "name": "RR", "items": items},
+				)
+		self.permission.assert_not_called()
+		self.standard.assert_not_called()
 		self.stock.assert_not_called()
 
 	def test_open_count_filters_only_the_resolved_same_company_vouchers(self):
