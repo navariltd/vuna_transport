@@ -151,7 +151,9 @@ def get_deferral_context(allocation_name: str) -> dict:
 				{
 					"load_item": row.name,
 					"transport_load": load.name,
-					"customer_destination": " — ".join(filter(None, [row.customer, row.delivery_address])),
+					"customer_destination": " — ".join(
+						[value for value in (row.customer, row.delivery_address) if value]
+					),
 					"sales_order": row.sales_order,
 					"item_code": row.item_code,
 					"item_name": row.item_name,
