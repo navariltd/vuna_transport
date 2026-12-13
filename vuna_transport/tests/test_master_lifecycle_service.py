@@ -142,7 +142,12 @@ class TestMasterLifecycle(TestCase):
 				service.guard_cost_structure_removal(Document(name="Cost"), method)
 
 	def test_cost_structure_assignment_allocation_and_trip_references_are_protected(self):
-		for kind in ("Transport Cost Structure Assignment", "Vehicle Allocation", "Delivery Trip"):
+		for kind in (
+			"Transport Cost Structure Assignment",
+			"Vehicle Cost Structure Change",
+			"Vehicle Allocation",
+			"Delivery Trip",
+		):
 			self.framework.get_all.side_effect = (
 				lambda doctype, **kwargs: ["DEPENDENCY"] if doctype == kind else []
 			)
