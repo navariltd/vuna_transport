@@ -207,7 +207,10 @@ doc_events = {
 	},
 	"Delivery Note": {
 		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
-		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
+		"before_validate": [
+			"vuna_transport.services.planning.allocation_deferral_service.guard_delivery_note_edits",
+			"vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
+		],
 		"after_delete": [
 			"vuna_transport.services.execution.multi_source_return_service.sync_document",
 			"vuna_transport.services.planning.source_transport_progress_service.sync_document",
