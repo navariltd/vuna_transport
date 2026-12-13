@@ -127,6 +127,12 @@ def validate_manual_depot_return(request, *, update_state=True):
 	precision = frappe.get_precision("Return Request Item", "requested_return_qty")
 	for row in request.items:
 		key = (row.stock_entry_detail, row.batch_no or "")
+		if key in quantities:
+			frappe.throw(
+				_(
+					"Each source item/batch can appear only once. Change the quantity on the existing return row."
+				)
+			)
 		source = options.get(key)
 		qty = flt(row.requested_return_qty)
 		if not source or row.item_code != source.item_code or not math.isfinite(qty) or qty <= 0:

@@ -31,11 +31,20 @@ def _reference(doctype, fields, value, *, closed=None, filters=None):
 	)
 
 
+def _inspection_pending(name):
+	from vuna_transport.services.execution.inspection_transfer_service import is_disposed
+
+	inspection = frappe.get_doc("Return Inspection", name)
+	return inspection.docstatus == 0 or not is_disposed(inspection)
+
+
 def guard_warehouse_change(doc, method=None):
 	previous = doc.get_doc_before_save()
 	if not previous:
 		return
-	if previous.get("vehicle") and previous.get("vehicle") != doc.get("vehicle"):
+	# Clearing the legacy link is allowed; it does not move stock or retire the
+	# warehouse. Keep the stock/trip safeguards when assigning a different vehicle.
+	if previous.get("vehicle") and doc.get("vehicle") and previous.vehicle != doc.vehicle:
 		from vuna_transport.services.execution.vehicle_inventory_service import _has_stock
 
 		if _has_stock(doc.name):
@@ -90,6 +99,7 @@ def guard_warehouse_removal(doc, method=None):
 		):
 			_blocked(doc.name, "Delivery Trip", names[0])
 	for kind, fields, closed in (
+		("Transport Handover", ("hub_warehouse",), ("Redispatched", "Cancelled")),
 		("Transport Load", ("source_warehouse",), ("Completed", "Completed with Exceptions", "Cancelled")),
 		(
 			"Transport Demand",
@@ -135,16 +145,13 @@ def guard_warehouse_removal(doc, method=None):
 		},
 		fields=["name", "stock_entry"],
 	):
-		if (
-			not inspection.stock_entry
-			or frappe.db.get_value("Stock Entry", inspection.stock_entry, "docstatus") != 1
-		):
+		if _inspection_pending(inspection.name):
 			_blocked(doc.name, "Return Inspection", inspection.name)
 	# Final per-row destinations can override the inspection's default warehouses.
 	result = frappe.qb.DocType("Return Inspection Result")
 	inspection = frappe.qb.DocType("Return Inspection")
 	entry = frappe.qb.DocType("Stock Entry")
-	if names := (
+	for name in (
 		frappe.qb.from_(inspection)
 		.join(result)
 		.on((result.parent == inspection.name) & (result.parenttype == "Return Inspection"))
@@ -156,10 +163,10 @@ def guard_warehouse_removal(doc, method=None):
 			& (result.target_warehouse == doc.name)
 			& (entry.docstatus.isnull() | (entry.docstatus != 1))
 		)
-		.limit(1)
 		.run(pluck=True)
 	):
-		_blocked(doc.name, "Return Inspection", names[0])
+		if _inspection_pending(name):
+			_blocked(doc.name, "Return Inspection", name)
 	for kind, child, fields in (
 		("Stock Entry", "Stock Entry Detail", ("s_warehouse", "t_warehouse")),
 		("Delivery Note", "Delivery Note Item", ("warehouse",)),
@@ -182,6 +189,7 @@ def guard_cost_structure_removal(doc, method=None):
 		_blocked(doc.name, "Vehicle", names[0], cost_structure=True)
 	for kind, fields in (
 		("Transport Cost Structure Assignment", ("cost_structure",)),
+		("Vehicle Cost Structure Change", ("previous_cost_structure", "new_cost_structure")),
 		("Vehicle Allocation", ("cost_structure",)),
 		("Delivery Trip", ("vuna_route_cost_structure",)),
 	):

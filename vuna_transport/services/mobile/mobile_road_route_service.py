@@ -72,6 +72,18 @@ def _address_point(name):
 
 
 def _trip_origin(trip):
+	if isinstance(trip.get("vuna_transport_handover"), str) and trip.vuna_transport_handover:
+		# The caller has already verified the driver's assignment. Do not require
+		# mobile drivers to have Desk access to hub receipts or allocation cargo.
+		hub = frappe.db.get_value(
+			"Transport Handover",
+			trip.vuna_transport_handover,
+			["hub_warehouse", "company", "docstatus"],
+			as_dict=True,
+		)
+		if not hub or hub.docstatus != 1 or hub.company != trip.company:
+			frappe.throw(_("The onward trip must reference its submitted hub receipt."))
+		return _address_point(get_warehouse_planning_data(hub.hub_warehouse).get("address"))
 	loads = get_delivery_trip_loads(trip)
 	if not loads:
 		return _address_point(trip.get("driver_address"))

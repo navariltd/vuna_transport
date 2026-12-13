@@ -26,6 +26,7 @@
   "replacement_vehicle_allocation",
   "details_section",
   "description",
+  "evidence",
   "impact_section",
   "vehicle_immobilized",
   "cargo_affected",
@@ -195,6 +196,13 @@
    "reqd": 1
   },
   {
+   "fieldname": "evidence",
+   "fieldtype": "Table",
+   "label": "Photo Evidence",
+   "options": "Transport Evidence",
+   "no_copy": 1
+  },
+  {
    "fieldname": "location_tab",
    "fieldtype": "Tab Break",
    "label": "Location"
@@ -361,7 +369,7 @@
    "link_fieldname": "vehicle_incident"
   }
  ],
- "modified": "2026-11-16 13:18:39.242611",
+ "modified": "2026-12-12 09:17:02.544679",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Vehicle Incident",

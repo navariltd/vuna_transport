@@ -64,6 +64,8 @@
   "driver_stock_posting_section",
   "allow_driver_purchase_receipt",
   "allow_driver_end_transit",
+  "mobile_offline_section",
+  "mobile_offline_access_hours",
   "scan_permissions_section",
   "allow_dispatch_without_loading_scan",
   "allowed_loaded_scan_roles",
@@ -71,6 +73,18 @@
   "delivery_order_retirement_manifest"
  ],
  "fields": [
+  {
+   "fieldname": "mobile_offline_section",
+   "fieldtype": "Section Break",
+   "label": "Mobile Offline Access"
+  },
+  {
+   "fieldname": "mobile_offline_access_hours",
+   "fieldtype": "Int",
+   "label": "Offline Access Hours",
+   "default": "24",
+   "description": "How long an approved driver may unlock downloaded work after an authorized sync; 0 disables offline unlocking, maximum 168 hours. Server sign-in is still required to synchronize."
+  },
   {
    "fieldname": "default_transit_warehouse",
    "fieldtype": "Link",
@@ -487,7 +501,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-05 15:44:53.455143",
+ "modified": "2026-12-11 13:01:11.769075",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Transport Settings",

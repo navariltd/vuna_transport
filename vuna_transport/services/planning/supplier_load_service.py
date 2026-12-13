@@ -19,7 +19,11 @@ def get_load_items(transport_demand: str) -> list:
 
 @frappe.whitelist()
 def get_planning_items(
-	company: str, date_from: str | None = None, date_to: str | None = None, start: int = 0
+	company: str,
+	date_from: str | None = None,
+	date_to: str | None = None,
+	start: int = 0,
+	planning_filters: dict | str | None = None,
 ) -> dict:
 	from frappe.utils import getdate
 
@@ -39,9 +43,22 @@ def get_planning_items(
 		filters["required_date"] = [">=", date_from]
 	if date_to:
 		filters["required_date"] = ["between", [date_from, date_to]] if date_from else ["<=", date_to]
+	from vuna_transport.services.planning.dispatch_filter_service import (
+		configured_filter_conditions,
+		validate_configured_filters,
+	)
+
+	configured = validate_configured_filters(company, planning_filters, doctype="Transport Demand")
+	conditions = [
+		["Transport Demand", key, value[0], value[1]]
+		if isinstance(value, list)
+		else ["Transport Demand", key, "=", value]
+		for key, value in filters.items()
+	]
+	conditions += configured_filter_conditions(configured, doctype="Transport Demand")
 	names = frappe.get_list(
 		"Transport Demand",
-		filters=filters,
+		filters=conditions,
 		pluck="name",
 		order_by="required_date asc, name asc",
 		limit_start=max(start, 0),

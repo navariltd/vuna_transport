@@ -23,6 +23,10 @@ def fingerprint(value):
 
 
 def build_manifest(allocation, loads=None, *, return_to_start=None):
+	if allocation.get("transport_handover"):
+		from vuna_transport.services.execution.handover_allocation_service import cargo_loads
+
+		loads = cargo_loads(allocation)
 	loads = loads if loads is not None else get_allocation_loads(allocation)
 	if not loads:
 		frappe.throw(_("Select Transport Loads before building the allocation route."))
@@ -288,7 +292,7 @@ def clear_route_costs(allocation):
 		"cost_warnings",
 	):
 		allocation.set(field, None)
-	allocation.set("cost_breakdown", [])
+	allocation.set("cost_breakdown", frappe.as_json([]))
 
 
 def require_approved_route(allocation, loads=None):

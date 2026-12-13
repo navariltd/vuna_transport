@@ -10,10 +10,9 @@ class ReturnInspection(Document):
 		validate_return_inspection(self)
 
 	def on_submit(self):
-		self.db_set("status", "Submitted", update_modified=False)
-		from vuna_transport.services.execution.return_service import recalculate_return_request
+		from vuna_transport.services.execution.inspection_transfer_service import refresh_progress
 
-		recalculate_return_request(self.return_request)
+		refresh_progress(self)
 
 	def before_cancel(self):
 		from vuna_transport.services.execution.return_v2_service import (

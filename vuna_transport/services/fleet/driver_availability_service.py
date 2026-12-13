@@ -143,6 +143,8 @@ def get_driver_availability_map(
 			"name",
 			"driver",
 			"vuna_current_driver",
+			"vuna_transport_handover",
+			"vuna_hub_planned_completion",
 			"departure_time",
 			"status",
 		],
@@ -321,6 +323,8 @@ def _attach_trip_loads(trips):
 
 
 def _trip_window(trip, loads):
+	if isinstance(getattr(trip, "vuna_transport_handover", None), str) and trip.vuna_transport_handover:
+		return trip.departure_time, trip.vuna_hub_planned_completion
 	loads = [load for load in loads if load]
 	departures = [get_datetime(load.planned_departure) for load in loads if load.planned_departure]
 	arrivals = [get_datetime(load.planned_arrival) for load in loads if load.planned_arrival]

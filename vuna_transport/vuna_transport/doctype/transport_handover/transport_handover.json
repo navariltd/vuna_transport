@@ -1,0 +1,184 @@
+{
+ "actions": [],
+ "creation": "2026-12-10 15:21:52.135403",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "details_section",
+  "incoming_trip",
+  "company",
+  "hub_warehouse",
+  "details_column",
+  "status",
+  "incoming_vehicle",
+  "incoming_driver",
+  "receipt_section",
+  "items",
+  "notes",
+  "connections_tab",
+  "received_by",
+  "received_on",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "details_section",
+   "label": "Hub Receipt",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "incoming_trip",
+   "label": "Incoming Trip",
+   "fieldtype": "Link",
+   "options": "Delivery Trip",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "hub_warehouse",
+   "label": "Receiving Hub",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Custody location only; this receipt does not post stock."
+  },
+  {
+   "fieldname": "details_column",
+   "label": "",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "options": "Draft\nAt Hub\nNeeds Review\nPartially Allocated\nAllocated\nPartially Redispatched\nRedispatched\nCancelled",
+   "default": "Draft",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "incoming_vehicle",
+   "label": "Incoming Vehicle",
+   "fieldtype": "Link",
+   "options": "Vehicle",
+   "read_only": 1
+  },
+  {
+   "fieldname": "incoming_driver",
+   "label": "Incoming Driver",
+   "fieldtype": "Link",
+   "options": "Driver",
+   "read_only": 1
+  },
+  {
+   "fieldname": "receipt_section",
+   "label": "Receipt Quantities",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "items",
+   "label": "Items",
+   "fieldtype": "Table",
+   "options": "Transport Handover Item",
+   "reqd": 1
+  },
+  {
+   "fieldname": "notes",
+   "label": "Receipt Notes",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "connections_tab",
+   "label": "Connections",
+   "fieldtype": "Tab Break",
+   "show_dashboard": 1
+  },
+  {
+   "fieldname": "received_by",
+   "label": "Received By",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "received_on",
+   "label": "Received On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "amended_from",
+   "label": "Amended From",
+   "fieldtype": "Link",
+   "options": "Transport Handover",
+   "read_only": 1,
+   "no_copy": 1,
+   "print_hide": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-10 15:37:31.534686",
+ "modified_by": "Administrator",
+ "module": "Vuna Transport",
+ "name": "Transport Handover",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "submit": 1,
+   "cancel": 1,
+   "delete": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "Transport Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "submit": 1,
+   "cancel": 1,
+   "delete": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "Transport Dispatcher",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "submit": 1,
+   "cancel": 1,
+   "delete": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "Transport Planner",
+   "read": 1,
+   "report": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "format:TH-{YYYY}-{#####}",
+ "is_submittable": 1,
+ "track_changes": 1
+}
