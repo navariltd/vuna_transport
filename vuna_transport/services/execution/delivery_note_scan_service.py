@@ -187,6 +187,9 @@ def scan_delivery_note_qr(
 			),
 		)
 
+	from vuna_transport.services.planning.source_transport_progress_service import sync_document
+
+	sync_document(doc)
 	return {
 		"delivery_note": doc.name,
 		"customer_name": getattr(doc, "customer_name", None) or getattr(doc, "customer", None),

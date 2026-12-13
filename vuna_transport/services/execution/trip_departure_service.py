@@ -43,4 +43,7 @@ def start_delivery_trip(trip, started_on, audit_message):
 	sync_allocation_execution_status_for_delivery_trip(trip)
 	sync_related_vehicle_snapshots(trip)
 	trip.add_comment("Info", audit_message)
+	from vuna_transport.services.planning.source_transport_progress_service import sync_document
+
+	sync_document(trip)
 	return trip, True

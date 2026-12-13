@@ -637,6 +637,9 @@ def recalculate_return_request(return_request):
 				"Completed" if source_commercial_complete(request, source) else "Pending",
 				update_modified=False,
 			)
+	from vuna_transport.services.planning.source_transport_progress_service import sync_document
+
+	sync_document(request)
 	return state
 
 
