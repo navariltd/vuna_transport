@@ -27,6 +27,7 @@ def after_install():
 	ensure_vehicle_inventory()
 	ensure_inspection_transfer_fields()
 	ensure_sales_order_transport_progress()
+	ensure_other_source_transport_progress()
 	ensure_transport_uoms()
 	normalize_transport_cost_natures()
 	ensure_transport_demand_sources()
@@ -36,9 +37,21 @@ def after_install():
 	from vuna_transport.services.planning.source_transport_progress_service import backfill_progress
 
 	backfill_progress()
+	from vuna_transport.services.planning.source_transport_progress_service import backfill_other_sources
+
+	backfill_other_sources()
 
 
 def ensure_sales_order_transport_progress():
+	_ensure_source_transport_progress("Sales Order")
+
+
+def ensure_other_source_transport_progress():
+	for kind in ("Material Request", "Purchase Order", "Return Request"):
+		_ensure_source_transport_progress(kind)
+
+
+def _ensure_source_transport_progress(kind):
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 	fields = [
@@ -46,8 +59,10 @@ def ensure_sales_order_transport_progress():
 			"fieldname": "vuna_transport_progress_tab",
 			"fieldtype": "Tab Break",
 			"label": "Transport Progress",
-			"insert_after": "connections_tab",
-			"depends_on": "eval:!doc.__islocal",
+			"insert_after": "receipt_outcomes" if kind == "Return Request" else "connections_tab",
+			"depends_on": "eval:!doc.__islocal && doc.material_request_type == 'Material Transfer'"
+			if kind == "Material Request"
+			else "eval:!doc.__islocal",
 		},
 		{
 			"fieldname": "vuna_transport_progress_html",
@@ -78,7 +93,7 @@ def ensure_sales_order_transport_progress():
 		previous = fieldname
 	for field in fields:
 		field["module"] = "Vuna Transport"
-	create_custom_fields({"Sales Order": fields})
+	create_custom_fields({kind: fields})
 
 
 def ensure_inspection_transfer_fields():

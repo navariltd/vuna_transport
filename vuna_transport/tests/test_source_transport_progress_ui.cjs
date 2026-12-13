@@ -212,3 +212,54 @@ test("failed reads show a retry hint instead of leaving an endless loading state
   assert.match(state.html, /Refresh the form to retry/);
   assert.ok(!state.html.includes("Loading"));
 });
+
+test("return metrics use four cards, source UOM and separate draft transfer reservations", () => {
+  const state = setup();
+  const result = data();
+  result.snapshot.layout = {
+    metrics: [
+      ["accepted", "In Custody"],
+      ["accepted", "Received"],
+      ["accepted", "Inspected"],
+      ["accepted", "Transferred"],
+    ],
+    columns: [
+      ["required", "Requested"],
+      ["transferred", "Transferred"],
+    ],
+    footnote: "<script>untrusted</script>",
+  };
+  Object.assign(result.snapshot.rows[0], {
+    transferred: 48,
+    transfer_reserved: 72,
+  });
+  const html = state.actions.render(result, "Return Request");
+  assert.equal((html.match(/col-md-3/g) || []).length, 4);
+  assert.match(html, /3.00 in drafts/);
+  assert.match(html, /2.00/);
+  assert.match(html, /source document UOM/);
+  assert.ok(!html.includes("<script>"));
+  assert.match(html, /&lt;script&gt;/);
+});
+
+test("other sources use the generic read API and ignore same-name events for another doctype", async () => {
+  const state = setup();
+  state.frm.doc.doctype = "Purchase Order";
+  await state.actions.refresh(state.frm);
+  assert.match(state.requests[0].method, /get_source_progress$/);
+  assert.equal(state.requests[0].args.source_doctype, "Purchase Order");
+  await state.listener({
+    source_doctype: "Material Request",
+    source_name: "SO",
+  });
+  assert.equal(state.requests.length, 1);
+  await state.listener({ source_doctype: "Purchase Order", source_name: "SO" });
+  assert.equal(state.requests.length, 2);
+});
+
+test("entirely diverted goods do not show an unfulfillable inspection progress bar", () => {
+  const state = setup();
+  const html = state.actions.metric("Inspected", { not_applicable: true }, 3);
+  assert.match(html, /Handled by diversion/);
+  assert.ok(!html.includes('role="progressbar"'));
+});

@@ -6,6 +6,7 @@ frappe.ui.form.on("Material Request", {
 		frm.remove_custom_button(__("Transport Demand"), __("Create"));
 	},
 	async refresh(frm) {
+		load_source_transport_dashboard(frm);
 		if (
 			frm.doc.docstatus !== 1 ||
 			frm.doc.material_request_type !== "Material Transfer" ||
@@ -49,3 +50,19 @@ frappe.ui.form.on("Material Request", {
 		);
 	},
 });
+
+function load_source_transport_dashboard(frm) {
+	if (
+		!frm.fields_dict?.vuna_transport_progress_html ||
+		frm.doc.material_request_type !== "Material Transfer"
+	)
+		return;
+	frappe
+		.require("/assets/vuna_transport/js/transport_progress.js")
+		.then(() => vuna_transport.transport_progress.refresh(frm))
+		.catch(() =>
+			frm.fields_dict.vuna_transport_progress_html.$wrapper.text(
+				__("Transport progress could not be loaded. Refresh to retry.")
+			)
+		);
+}

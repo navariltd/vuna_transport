@@ -365,6 +365,15 @@ frappe.ui.form.on("Return Request", {
 	},
 
 	refresh(frm) {
+		if (frm.fields_dict?.vuna_transport_progress_html)
+			frappe
+				.require("/assets/vuna_transport/js/transport_progress.js")
+				.then(() => vuna_transport.transport_progress.refresh(frm))
+				.catch(() =>
+					frm.fields_dict.vuna_transport_progress_html.$wrapper.text(
+						__("Transport progress could not be loaded. Refresh to retry.")
+					)
+				);
 		update_goods_location_control(frm);
 		set_default_return_warehouse(frm);
 		update_return_source_notice(frm);

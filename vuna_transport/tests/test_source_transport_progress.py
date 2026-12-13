@@ -273,6 +273,8 @@ class TestSourceTransportProgress(TestCase):
 		)
 
 		def lookup(kind, **kwargs):
+			if kind == "Transport Demand":
+				return []
 			if kind == "Transport Demand Item":
 				return kwargs["filters"]["name"][1]
 			return ["SO-" + value for value in kwargs["filters"]["name"][1]]

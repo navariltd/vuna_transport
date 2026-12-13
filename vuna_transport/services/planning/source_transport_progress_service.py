@@ -1,6 +1,7 @@
 """Persist source-level transport coverage independently of ERPNext fulfilment status."""
 
 import frappe
+from frappe import _
 from frappe.query_builder import Order
 from frappe.utils import cint, flt, now_datetime
 
@@ -9,6 +10,7 @@ from vuna_transport.services.shared.security_service import require_document_per
 
 DATA_FIELD = "vuna_transport_progress_data"
 EPSILON = 1e-6
+SOURCE_DOCTYPES = ("Sales Order", "Material Request", "Purchase Order", "Return Request")
 
 
 def _planning_rows(source):
@@ -353,11 +355,15 @@ def refresh_sales_order(name):
 		return
 	source = frappe.get_doc("Sales Order", name, for_update=True)
 	snapshot = build_snapshot(source, _graph(source))
+	_persist(source, snapshot)
+
+
+def _persist(source, snapshot):
 	if source.get(DATA_FIELD) and frappe.parse_json(source.get(DATA_FIELD)) == snapshot:
 		return
 	frappe.db.set_value(
-		"Sales Order",
-		name,
+		source.doctype,
+		source.name,
 		{
 			DATA_FIELD: frappe.as_json(snapshot),
 			"vuna_transport_planning_status": snapshot["planning_status"],
@@ -368,9 +374,11 @@ def refresh_sales_order(name):
 	)
 	frappe.publish_realtime(
 		"vuna_transport_progress",
-		{"sales_order": name},
-		doctype="Sales Order",
-		docname=name,
+		{"sales_order": source.name}
+		if source.doctype == "Sales Order"
+		else {"source_doctype": source.doctype, "source_name": source.name},
+		doctype=source.doctype,
+		docname=source.name,
 		after_commit=True,
 	)
 
@@ -378,6 +386,23 @@ def refresh_sales_order(name):
 def backfill_progress():
 	for name in frappe.get_all("Sales Order", filters={"docstatus": 1}, pluck="name"):
 		refresh_sales_order(name)
+
+
+def refresh_source(source_doctype, name):
+	if source_doctype not in SOURCE_DOCTYPES or not frappe.get_meta(source_doctype).has_field(DATA_FIELD):
+		return
+	if source_doctype == "Sales Order":
+		return refresh_sales_order(name)
+	from vuna_transport.services.planning import movement_source_progress_service as movement
+
+	source = frappe.get_doc(source_doctype, name, for_update=True)
+	_persist(source, movement.build_snapshot(source, movement.graph(source)))
+
+
+def backfill_other_sources():
+	for kind in SOURCE_DOCTYPES[1:]:
+		for name in frappe.get_all(kind, filters={"docstatus": 1}, pluck="name"):
+			refresh_source(kind, name)
 
 
 def _source_names(doc):
@@ -447,6 +472,14 @@ def sync_document(doc, method=None):
 	for name in sorted(names):
 		if frappe.db.exists("Sales Order", name):
 			refresh_sales_order(name)
+	from vuna_transport.services.planning.movement_source_progress_events import source_pairs
+
+	pairs = source_pairs(doc)
+	if previous:
+		pairs |= source_pairs(previous)
+	for kind, name in sorted(pairs):
+		if kind != "Sales Order" and frappe.db.exists(kind, name):
+			refresh_source(kind, name)
 
 
 def _visible_movements(source, graph):
@@ -460,14 +493,20 @@ def _visible_movements(source, graph):
 		"Delivery Trip": {row.document for row in graph["trips"]},
 		"Proof of Delivery": {row.document for row in graph["proofs"]},
 	}
+	return visible_movements(source, groups)
+
+
+def visible_movements(source, groups):
 	movements = []
 	for kind, names in groups.items():
 		if not names or not frappe.has_permission(kind, "read"):
 			continue
+		meta = frappe.get_meta(kind)
+		has_status = meta.has_field("status")
 		for row in frappe.get_list(
 			kind,
 			filters={"name": ["in", sorted(names)], "company": source.company},
-			fields=["name", "status", "docstatus"],
+			fields=["name", "status", "docstatus"] if has_status else ["name", "docstatus"],
 			order_by="creation desc",
 			limit_page_length=100,
 		):
@@ -476,7 +515,9 @@ def _visible_movements(source, graph):
 					{
 						"doctype": kind,
 						"name": row.name,
-						"status": "Draft" if row.docstatus == 0 else row.status,
+						"status": "Draft"
+						if row.docstatus == 0 and meta.is_submittable
+						else row.get("status") or "Submitted",
 					}
 				)
 	return movements
@@ -496,4 +537,24 @@ def get_sales_order_progress(sales_order: str) -> dict:
 		"docstatus": source.docstatus,
 		"updated_on": source.get("vuna_transport_progress_updated_on"),
 		"movements": _visible_movements(source, _graph(source)) if snapshot else [],
+	}
+
+
+@frappe.whitelist()
+def get_source_progress(source_doctype: str, source_name: str) -> dict:
+	if source_doctype not in SOURCE_DOCTYPES:
+		frappe.throw(_("Transport progress is not supported for this document type."))
+	if source_doctype == "Sales Order":
+		return get_sales_order_progress(source_name)
+	from vuna_transport.services.planning import movement_source_progress_service as movement
+
+	source = frappe.get_doc(source_doctype, source_name)
+	require_document_permission(source, "read")
+	snapshot = frappe.parse_json(source.get(DATA_FIELD)) if source.get(DATA_FIELD) else None
+	groups = movement.related_groups(source, movement.graph(source)) if snapshot else {}
+	return {
+		"snapshot": snapshot,
+		"docstatus": source.docstatus,
+		"updated_on": source.get("vuna_transport_progress_updated_on"),
+		"movements": visible_movements(source, groups),
 	}
