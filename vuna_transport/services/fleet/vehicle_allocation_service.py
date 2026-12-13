@@ -842,15 +842,30 @@ def _validate_vehicle_category_for_load(load, vehicle_category):
 	return _validate_vehicle_category_for_loads([load], vehicle_category)
 
 
+def _replacement_resource_context(allocation, loads):
+	"""Only a whole-allocation replacement may reuse resources on its own work."""
+	previous_name = getattr(allocation, "replacement_of", None)
+	if not isinstance(previous_name, str) or not previous_name:
+		return None
+	if any(load.active_vehicle_allocation != previous_name for load in loads):
+		return None
+	previous = frappe.get_doc("Vehicle Allocation", previous_name)
+	if previous.docstatus == 1 and set(get_allocation_load_names(previous)) == {load.name for load in loads}:
+		return loads[0]
+	return None
+
+
 def _validate_vehicle_is_available(allocation, loads):
 	loads = _coerce_loads(loads)
 	from_time, to_time = get_allocation_resource_window(loads)
+	context = _replacement_resource_context(allocation, loads)
 	result = evaluate_vehicle_availability(
 		allocation.vehicle,
 		from_time,
 		to_time,
 		exclude_allocation=allocation.name,
 		refrigeration_required=any(getattr(load, "refrigeration_required", 0) for load in loads),
+		**({"delivery_load": context} if context else {}),
 	)
 	if not result.dispatch_eligible:
 		frappe.throw(_("Vehicle {0} is unavailable: {1}").format(allocation.vehicle, result.primary_reason))
@@ -859,12 +874,14 @@ def _validate_vehicle_is_available(allocation, loads):
 def _validate_driver_is_available(allocation, loads):
 	loads = _coerce_loads(loads)
 	from_time, to_time = get_allocation_resource_window(loads)
+	context = _replacement_resource_context(allocation, loads)
 	result = evaluate_driver_availability(
 		allocation.driver,
 		from_time,
 		to_time,
 		exclude_allocation=allocation.name,
 		expected_company=loads[0].company,
+		**({"exclude_delivery_load": context.name} if context else {}),
 	)
 	if not result.dispatch_eligible:
 		frappe.throw(_("Driver {0} is unavailable: {1}").format(allocation.driver, result.primary_reason))
@@ -933,6 +950,9 @@ def activate_allocation(allocation):
 			set_delivery_load_status(
 				load, target_status, _("Vehicle Allocation {0} submitted").format(allocation.name)
 			)
+	from vuna_transport.services.execution.delivery_note_transporter_service import sync_allocation_notes
+
+	sync_allocation_notes(allocation, loads)
 
 
 def prepare_allocation_cancellation(allocation):
@@ -982,6 +1002,11 @@ def restore_previous_allocation(allocation, active_link_cleared=False):
 				set_delivery_load_status(
 					load, target_status, _("Vehicle Allocation {0} cancelled").format(allocation.name)
 				)
+	from vuna_transport.services.execution.delivery_note_transporter_service import sync_allocation_notes
+
+	sync_allocation_notes(
+		frappe.get_doc("Vehicle Allocation", previous_name) if previous_name else None, loads
+	)
 
 
 def validate_allocation_cancellation(allocation):
@@ -1048,6 +1073,9 @@ def _sync_trip_execution_allocation(load, allocation, rollback=False):
 			{
 				"vehicle": allocation.vehicle,
 				"driver": allocation.driver,
+				"driver_name": frappe.db.get_value("Driver", allocation.driver, "full_name")
+				if allocation.driver
+				else None,
 				"vuna_vehicle_allocation": allocation.name,
 			}
 		)

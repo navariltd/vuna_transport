@@ -257,21 +257,9 @@ def _set_delivery_note_transporter_info(note, allocation):
 	"""Snapshot the approved allocation when creating a note, not on historical updates."""
 	if not allocation or getattr(allocation, "docstatus", None) != 1:
 		return
-	note.vehicle_no = (
-		frappe.db.get_value("Vehicle", allocation.vehicle, "license_plate") or allocation.vehicle
-		if allocation.vehicle
-		else None
-	)
-	note.driver = allocation.driver
-	note.driver_name = (
-		frappe.db.get_value("Driver", allocation.driver, "full_name") if allocation.driver else None
-	)
-	# Owned fleet has no external transporter. Do not copy a stale supplier or a
-	# supplier inherited from the Sales Order onto company-owned delivery work.
-	note.transporter = allocation.supplier if allocation.allocation_type == "Subcontractor" else None
-	note.transporter_name = (
-		frappe.db.get_value("Supplier", note.transporter, "supplier_name") if note.transporter else None
-	)
+	from vuna_transport.services.execution.delivery_note_transporter_service import allocation_values
+
+	note.update(allocation_values(allocation))
 	# ERPNext fills the transport receipt number/date from the actual Delivery Trip.
 
 
