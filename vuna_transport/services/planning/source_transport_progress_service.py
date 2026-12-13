@@ -229,7 +229,9 @@ def summarize(rows, *, docstatus=1, status=None, in_transit=False):
 	elif docstatus == 2:
 		planning = execution = "Cancelled"
 	elif status == "Closed":
-		execution = "Closed"
+		planning = "Closed"
+		if execution in ("Not Required", "Awaiting Dispatch"):
+			execution = "Closed"
 	return {
 		"version": 1,
 		"planning_status": planning,

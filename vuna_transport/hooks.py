@@ -175,13 +175,20 @@ doc_events = {
 		"validate": "vuna_transport.services.routing.location_service.synchronize_address_location",
 	},
 	"Sales Order": {
-		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		"before_change": "vuna_transport.services.planning.sales_order_closure_service.guard_status_change",
+		"on_change": [
+			"vuna_transport.services.planning.sales_order_closure_service.sync_status_change",
+			"vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		],
 		"validate": [
 			"vuna_transport.services.execution.multi_source_return_service.validate_linked_document",
 			"vuna_transport.services.demand.delivery_method_service.validate_sales_order_delivery_method",
 			"vuna_transport.services.execution.shipment_diversion_documents.validate_diversion_document",
 		],
-		"before_update_after_submit": "vuna_transport.services.demand.delivery_method_service.validate_sales_order_delivery_method",
+		"before_update_after_submit": [
+			"vuna_transport.services.planning.sales_order_closure_service.guard_status_change",
+			"vuna_transport.services.demand.delivery_method_service.validate_sales_order_delivery_method",
+		],
 		"before_cancel": [
 			"vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",
 			"vuna_transport.services.planning.demand_lifecycle_service.guard_source_cancellation",

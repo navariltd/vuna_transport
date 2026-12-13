@@ -109,7 +109,7 @@ def sync_delivery_order_status_from_sales_order(delivery_order, sales_order=None
 	if delivery_order.docstatus == 2:
 		return
 	if sales_order.docstatus == 2 or sales_order.status in ("Closed", "Cancelled"):
-		if delivery_order.status not in ("Delivered", "Cancelled"):
+		if delivery_order.status not in ("Dispatched", "Partially Delivered", "Delivered", "Cancelled"):
 			frappe.db.set_value(
 				"Delivery Order", delivery_order.name, "status", "Closed", update_modified=False
 			)

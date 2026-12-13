@@ -219,8 +219,8 @@ def refresh_sales_demands(source):
 		if demand.company != source.company:
 			frappe.throw(_("Customer demand company does not match its source Sales Order."))
 		if source.status in ("Closed", "Cancelled"):
-			if demand.docstatus == 1 and demand.status not in ("Delivered", "Cancelled"):
-				frappe.db.set_value("Transport Demand", name, "status", "Closed", update_modified=False)
+			if demand.docstatus == 1:
+				sync_demand_allocations([name])
 			continue
 		committed = get_committed_quantities([row.name for row in demand.items])
 		posted = posted_sales_quantities([row.name for row in demand.items])
