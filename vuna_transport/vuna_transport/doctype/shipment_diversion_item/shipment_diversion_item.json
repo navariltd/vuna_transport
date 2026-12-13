@@ -132,8 +132,7 @@
    "label": "Return Request Item",
    "options": "Return Request Item",
    "read_only": 1,
-   "reqd": 1,
-   "hidden": 1
+   "reqd": 1
   },
   {
    "fieldname": "delivery_note_item",
@@ -152,7 +151,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-04 01:51:07.157449",
+ "modified": "2026-12-13 14:41:58.473313",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Shipment Diversion Item",
