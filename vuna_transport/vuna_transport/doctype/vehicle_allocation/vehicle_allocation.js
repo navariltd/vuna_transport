@@ -1,6 +1,24 @@
 // Copyright (c) 2026, Yovuna Technologies Limited and contributors
 // For license information, please see license.txt
 
+function setup_deferral_action(frm) {
+	if (
+		frm.doc.docstatus !== 1 ||
+		frm.doc.transport_handover ||
+		!frm.has_perm?.("write") ||
+		["Completed", "Replaced", "Cancelled", "In Transit"].includes(frm.doc.status)
+	)
+		return;
+	frm.add_custom_button(
+		__("Defer Items"),
+		async () => {
+			await frappe.require("/assets/vuna_transport/js/allocation_deferral.js");
+			return vuna_transport.allocation_deferral.open(frm);
+		},
+		__("Actions")
+	);
+}
+
 frappe.ui.form.on("Vehicle Allocation", {
 	before_save(frm) {
 		if (
@@ -96,6 +114,7 @@ frappe.ui.form.on("Vehicle Allocation", {
 	},
 
 	refresh(frm) {
+		setup_deferral_action(frm);
 		if (frm.doc.transport_handover) {
 			frappe
 				.call({

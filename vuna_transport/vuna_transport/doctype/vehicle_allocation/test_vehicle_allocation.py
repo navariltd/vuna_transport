@@ -211,7 +211,7 @@ class TestVehicleAllocation(UnitTestCase):
 		self.assertEqual(allocation.cost_structure_assignment, "Mileage 2026")
 		self.assertEqual(allocation.estimated_marginal_cost, 11100)
 		self.assertEqual(allocation.estimated_cost_currency, "KES")
-		self.assertEqual(allocation.cost_breakdown[0]["component"], "Fuel")
+		self.assertEqual(frappe.parse_json(allocation.cost_breakdown)[0]["component"], "Fuel")
 		estimate.assert_called_once_with(["DL-1"], "KDA 123A")
 
 	def test_overlapping_time_windows(self):
