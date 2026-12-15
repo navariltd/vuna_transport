@@ -8,6 +8,10 @@ from frappe.model.document import Document
 
 class TransportSettings(Document):
 	def validate(self):
+		from vuna_transport.branding import validate_branding
+
+		validate_branding(self)
+
 		from vuna_transport.services.mobile.mobile_offline_access_service import validate_offline_hours
 
 		validate_offline_hours(self.get("mobile_offline_access_hours"))
@@ -75,4 +79,7 @@ class TransportSettings(Document):
 				frappe.throw(_("Only Sales Orders generate Delivery Orders."))
 
 	def on_update(self):
+		from vuna_transport.branding import invalidate_branding_cache
+
 		frappe.clear_cache(doctype="Transport Settings")
+		invalidate_branding_cache(self)
