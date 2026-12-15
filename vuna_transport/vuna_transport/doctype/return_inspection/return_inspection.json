@@ -34,9 +34,12 @@
   "accepted_stock_qty",
   "rejected_stock_qty",
   "pending_stock_qty",
+  "transfer_progress_section",
+  "transfer_summary",
   "section_break_npzq",
   "remarks",
   "connections_tab",
+  "transfer_progress",
   "stock_entry",
   "amended_from"
  ],
@@ -75,7 +78,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Status",
-   "options": "Draft\nSubmitted\nCancelled",
+   "options": "Draft\nSubmitted\nPending Transfer\nPartially Transferred\nTransferred\nCancelled",
    "read_only": 1,
    "reqd": 1
   },
@@ -245,6 +248,17 @@
    "collapsible": 1
   },
   {
+   "fieldname": "transfer_progress_section",
+   "fieldtype": "Section Break",
+   "label": "Transfer Progress",
+   "depends_on": "eval:doc.docstatus == 1"
+  },
+  {
+   "fieldname": "transfer_summary",
+   "fieldtype": "HTML",
+   "label": "Transfer Progress"
+  },
+  {
    "fieldname": "remarks",
    "fieldtype": "Small Text",
    "label": "Inspection Remarks"
@@ -258,9 +272,15 @@
   {
    "fieldname": "stock_entry",
    "fieldtype": "Link",
-   "label": "Stock Entry",
+   "label": "Original Stock Entry",
    "options": "Stock Entry",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:doc.stock_entry"
+  },
+  {
+   "fieldname": "transfer_progress",
+   "fieldtype": "HTML",
+   "label": "Stock Transfers"
   },
   {
    "fieldname": "amended_from",
@@ -274,7 +294,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-01 18:52:01.000000",
+ "modified": "2026-12-12 10:29:42.000000",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Return Inspection",

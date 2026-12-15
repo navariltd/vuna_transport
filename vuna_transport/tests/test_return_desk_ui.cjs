@@ -47,6 +47,8 @@ function fixture() {
   const groups = [];
   const primaryGroups = new Set();
   const visibility = new Map();
+  const required = new Map();
+  const properties = new Map();
   const frm = {
     doc: {
       company: "Company",
@@ -73,6 +75,9 @@ function fixture() {
     refresh_fields() {},
     refresh() {},
     toggle_display: (field, visible) => visibility.set(field, visible),
+    toggle_reqd: (field, value) => required.set(field, value),
+    set_df_property: (field, property, value) =>
+      properties.set(`${field}.${property}`, value),
     set_intro() {},
     add_custom_button: (label, action, group) => {
       buttons.set(label, action);
@@ -95,16 +100,19 @@ function fixture() {
   return {
     frm,
     context,
+    allHandlers: handlers,
     handlers: handlers["Return Request"],
     buttons,
     buttonGroups,
     groups,
     primaryGroups,
     visibility,
+    required,
+    properties,
   };
 }
 
-test("receipt recording is in the primary Create menu after Actions, including multi-source refresh", () => {
+test("Sales Return stays in the primary Create menu after Actions without receipt recording", () => {
   for (const multi of [false, true]) {
     const f = fixture();
     Object.assign(f.frm.doc, {
@@ -117,6 +125,17 @@ test("receipt recording is in the primary Create menu after Actions, including m
       delivery_note: "DN-1",
       items: [{ item_code: "MILK" }],
       source_documents: multi ? [{}, {}] : [{}],
+      __onload: {
+        return_actions: {
+          actions: {
+            receive: { allowed: true },
+            pickup: { allowed: true },
+            record: { allowed: true },
+          },
+          document_workflow: true,
+          notices: [],
+        },
+      },
     });
     f.frm.is_new = () => false;
     let triggered;
@@ -124,12 +143,34 @@ test("receipt recording is in the primary Create menu after Actions, including m
       triggered = name;
     };
     f.handlers.refresh(f.frm);
-    assert.equal(f.buttonGroups.get("Record Receipt Outcomes"), "Create");
+    assert.equal(f.buttonGroups.get("Sales Return"), "Create");
+    assert.equal(f.buttons.has("Record Receipt Outcomes"), false);
     assert.ok(f.primaryGroups.has("Create"));
     assert.deepEqual(f.groups, ["Actions", "Create"]);
-    f.buttons.get("Record Receipt Outcomes")();
-    assert.equal(triggered, "record_receipt_outcome");
+    f.buttons.get("Sales Return")();
+    assert.equal(triggered, "create_return_documents");
   }
+});
+
+test("Goods Location is an inline mandatory choice only for an editable POD-linked customer return", () => {
+  const f = fixture();
+  f.handlers.refresh(f.frm);
+  assert.equal(f.visibility.get("custody"), false);
+  Object.assign(f.frm.doc, {
+    return_context: "Customer",
+    proof_of_delivery: "POD",
+  });
+  f.handlers.refresh(f.frm);
+  assert.equal(f.visibility.get("custody"), true);
+  assert.equal(f.required.get("custody"), true);
+  assert.equal(f.properties.get("custody.read_only"), false);
+  f.frm.doc.__onload = { goods_location_editable: false };
+  f.handlers.refresh(f.frm);
+  assert.equal(f.required.get("custody"), false);
+  assert.equal(f.properties.get("custody.read_only"), true);
+  f.frm.doc.return_context = "Depot";
+  f.handlers.refresh(f.frm);
+  assert.equal(f.properties.get("custody.read_only"), true);
 });
 
 test("receipt recording is unavailable for draft, depot, closed, diversion and read-only requests", () => {
@@ -159,7 +200,7 @@ test("receipt recording is unavailable for draft, depot, closed, diversion and r
   }
 });
 
-test("reverse-linked diversions hide receipt recording while ordinary customer returns retain it", () => {
+test("receipt recording stays retired for ordinary and diverted returns", () => {
   for (const diverted of [true, false]) {
     const f = fixture();
     Object.assign(f.frm.doc, {
@@ -173,7 +214,7 @@ test("reverse-linked diversions hide receipt recording while ordinary customer r
       __onload: { has_receipt_diversion: diverted },
     });
     f.handlers.refresh(f.frm);
-    assert.equal(f.buttons.has("Record Receipt Outcomes"), !diverted);
+    assert.equal(f.buttons.has("Record Receipt Outcomes"), false);
   }
 });
 
@@ -280,6 +321,114 @@ test("setup explanations are escaped and unavailable actions remain hidden", () 
   assert.equal(f.buttons.has("Record Receipt Outcomes"), false);
 });
 
+function collectionFixture(tasks, allowed = true) {
+  const f = fixture();
+  const mapped = [],
+    dialogs = [],
+    messages = [];
+  Object.assign(f.frm.doc, {
+    name: "RR-1",
+    docstatus: 1,
+    status: "Awaiting Pickup",
+    return_context: "Customer",
+    source_documents: [{}, {}],
+    items: [{ item_code: "MILK" }],
+    __onload: {
+      return_actions: {
+        actions: { collect: { allowed } },
+        collection_tasks: tasks,
+        document_workflow: true,
+        notices: [],
+      },
+    },
+  });
+  f.context.frappe.model.open_mapped_doc = (options) => mapped.push(options);
+  f.context.frappe.msgprint = (message) => messages.push(message);
+  f.context.frappe.ui.Dialog = class {
+    constructor(options) {
+      this.options = options;
+      dialogs.push(this);
+    }
+    show() {
+      this.shown = true;
+    }
+    hide() {
+      this.hidden = true;
+    }
+  };
+  f.handlers.refresh(f.frm);
+  return { ...f, mapped, dialogs, messages };
+}
+const pickupTask = (name, sequence = 1) => ({
+  name,
+  sequence,
+  delivery_trip: "TRIP-1",
+  delivery_stop: `STOP-${sequence}`,
+  address: `Address ${sequence}`,
+});
+
+test("one eligible pickup opens the existing mapped proof workflow directly from Create", () => {
+  const f = collectionFixture([pickupTask("TASK-1")]);
+  assert.equal(f.buttonGroups.get("Proof of Collection"), "Create");
+  f.buttons.get("Proof of Collection")();
+  assert.equal(f.dialogs.length, 0);
+  assert.equal(f.mapped.length, 1);
+  assert.equal(
+    f.mapped[0].method,
+    "vuna_transport.services.execution.transfer_proof_service.make_transfer_proof"
+  );
+  assert.equal(f.mapped[0].source_name, "TASK-1");
+  assert.equal(
+    f.mapped[0].frm,
+    undefined,
+    "Return Request must not replace the pickup task as mapper source"
+  );
+});
+
+test("multiple pickups require a choice and never send a task outside the offered assignments", () => {
+  const f = collectionFixture([pickupTask("TASK-1"), pickupTask("TASK-2", 2)]);
+  f.buttons.get("Proof of Collection")();
+  assert.equal(f.mapped.length, 0);
+  const dialog = f.dialogs[0];
+  assert.ok(dialog.shown);
+  assert.equal(dialog.options.fields[0].reqd, 1);
+  assert.deepEqual(
+    Array.from(dialog.options.fields[0].options, (row) => row.value),
+    ["TASK-1", "TASK-2"]
+  );
+  dialog.options.primary_action({ pickup_task: "OTHER-TASK" });
+  assert.equal(f.mapped.length, 0);
+  assert.equal(dialog.hidden, undefined);
+  dialog.options.primary_action({ pickup_task: "TASK-2" });
+  assert.equal(f.mapped[0].source_name, "TASK-2");
+  assert.ok(dialog.hidden);
+});
+
+test("proof convenience action stays hidden without eligible work or server permission", () => {
+  for (const [tasks, allowed] of [
+    [[], true],
+    [[pickupTask("TASK-1")], false],
+  ]) {
+    const f = collectionFixture(tasks, allowed);
+    assert.equal(f.buttons.has("Proof of Collection"), false);
+    assert.equal(f.mapped.length, 0);
+  }
+});
+
+test("unsaved Return Request changes block mapping, including changes while the picker is open", () => {
+  const f = collectionFixture([pickupTask("TASK-1"), pickupTask("TASK-2", 2)]);
+  f.frm.is_dirty = () => true;
+  f.buttons.get("Proof of Collection")();
+  assert.equal(f.dialogs.length, 0);
+  assert.equal(f.mapped.length, 0);
+  f.frm.is_dirty = () => false;
+  f.buttons.get("Proof of Collection")();
+  f.frm.is_dirty = () => true;
+  f.dialogs[0].options.primary_action({ pickup_task: "TASK-1" });
+  assert.equal(f.mapped.length, 0);
+  assert.ok(f.messages.includes("Save your changes first."));
+});
+
 test("switching either return origin clears source state before refresh and preserves shared details", async () => {
   for (const origin of ["Customer", "Depot"]) {
     const { frm, handlers } = fixture();
@@ -316,6 +465,7 @@ test("switching either return origin clears source state before refresh and pres
     for (const table of [
       "items",
       "source_documents",
+      "invoice_references",
       "return_documents",
       "return_reasons",
       "custody_events",
@@ -342,6 +492,7 @@ test("switching either return origin clears source state before refresh and pres
       for (const table of [
         "items",
         "source_documents",
+        "invoice_references",
         "return_documents",
         "return_reasons",
         "custody_events",
@@ -443,6 +594,80 @@ test("source-table returns hide duplicate header sources while older requests re
   assert.ok(order.indexOf("source_documents") < order.indexOf("items"));
   assert.ok(order.indexOf("source_section") > order.indexOf("connections_tab"));
   assert.ok(order.indexOf("delivery_trip") > order.indexOf("connections_tab"));
+});
+
+test("Get Items stays visible on manual drafts as source rows are added or completed", () => {
+  const state = fixture();
+  const sources = {
+    cannot_add_rows: true,
+    cannot_delete_rows: true,
+    refresh() {},
+  };
+  const items = { refresh() {} };
+  const properties = {};
+  state.frm.fields_dict = {
+    source_documents: { grid: sources },
+    items: { grid: items },
+  };
+  state.frm.set_df_property = (field, property, value) => {
+    properties[field + "." + property] = value;
+  };
+  for (const rows of [
+    [],
+    [{}],
+    [{ document_type: "Stock Entry", source_document: "STE" }],
+  ]) {
+    state.frm.doc.source_documents = rows;
+    state.handlers.refresh(state.frm);
+    assert.equal(state.visibility.get("get_items"), true);
+    assert.equal(properties["source_documents.read_only"], false);
+    assert.equal(sources.cannot_add_rows, false);
+    assert.equal(sources.cannot_delete_rows, false);
+    assert.equal(items.cannot_add_rows, true);
+  }
+  state.allHandlers["Return Request Source"].source_documents_remove(state.frm);
+  assert.equal(state.visibility.get("get_items"), true);
+});
+
+test("proof-linked and submitted sources stay locked, and opening a manual draft restores source editing", () => {
+  const state = fixture();
+  const sources = { refresh() {} };
+  state.frm.fields_dict = { source_documents: { grid: sources } };
+  for (const change of [
+    { docstatus: 1 },
+    { docstatus: 0, proof_of_delivery: "POD" },
+    { proof_of_delivery: null, shipment_diversion: "SD" },
+  ]) {
+    Object.assign(state.frm.doc, change);
+    state.context.update_return_entry_controls(state.frm);
+    assert.equal(state.visibility.get("get_items"), false);
+    assert.equal(sources.cannot_add_rows, true);
+  }
+  Object.assign(state.frm.doc, {
+    docstatus: 0,
+    proof_of_delivery: null,
+    shipment_diversion: null,
+  });
+  state.context.update_return_entry_controls(state.frm);
+  assert.equal(state.visibility.get("get_items"), true);
+  assert.equal(sources.cannot_add_rows, false);
+});
+
+test("Get Items explains incomplete source selection without a server request", async () => {
+  const state = fixture();
+  let calls = 0;
+  const messages = [];
+  state.frm.call = async () => {
+    calls++;
+  };
+  state.context.frappe.msgprint = (message) => messages.push(message);
+  await state.handlers.get_items(state.frm);
+  assert.match(messages.at(-1), /pickup depot/);
+  state.frm.doc.source_warehouse = "Depot";
+  state.frm.doc.source_documents = [{ document_type: "Stock Entry" }];
+  await state.handlers.get_items(state.frm);
+  assert.match(messages.at(-1), /source document in each source row/);
+  assert.equal(calls, 0);
 });
 
 test("new requests use the configured same-company receiving warehouse", async () => {

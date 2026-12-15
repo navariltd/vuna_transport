@@ -12,9 +12,12 @@ from vuna_transport.services.planning.demand_lifecycle_service import (
 
 
 class TestDemandLifecycle(unittest.TestCase):
+	@patch("vuna_transport.services.execution.customer_reference_service.recompute_native_demand")
 	@patch("vuna_transport.services.demand.depot_return_demand_service.unpicked_releases", return_value={})
 	@patch("vuna_transport.services.planning.demand_lifecycle_service.frappe")
-	def test_native_closed_source_is_not_reopened_when_a_reservation_is_released(self, framework, releases):
+	def test_native_closed_source_is_not_reopened_when_a_reservation_is_released(
+		self, framework, releases, execution
+	):
 		framework.get_doc.return_value = SimpleNamespace(
 			docstatus=1,
 			items=[],
@@ -27,6 +30,7 @@ class TestDemandLifecycle(unittest.TestCase):
 		framework.db.set_value.assert_called_once_with(
 			"Transport Demand", "TD-1", "status", "Closed", update_modified=False
 		)
+		execution.assert_called_once_with("TD-1")
 
 	@patch("vuna_transport.services.demand.depot_return_demand_service.unpicked_releases", return_value={})
 	@patch("vuna_transport.services.planning.demand_lifecycle_service.frappe")

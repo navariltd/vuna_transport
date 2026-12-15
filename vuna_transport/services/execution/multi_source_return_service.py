@@ -27,7 +27,7 @@ def is_multi_source(request):
 
 
 def uses_document_workflow(request):
-	"""Receipt decisions may require several physical receipts for one sales source."""
+	"""Keep legacy multi-receipt cases compatible without requiring receipt decisions."""
 	if request is None:
 		return False
 	outcomes = request.get("receipt_outcomes")
@@ -99,6 +99,9 @@ def validate_approved_sources(request):
 			frappe.throw(
 				_("Approved return sources, items, quantities and UOMs cannot change after submission.")
 			)
+	from vuna_transport.services.execution.return_pickup_address_service import guard_approved_addresses
+
+	guard_approved_addresses(request)
 
 
 def linked_documents(request, *, omit=None):
@@ -172,14 +175,10 @@ def state(request):
 		stock_by_item[key] = flt(totals.get(key))
 		returned[key] = stock_by_item[key] / (flt(row.conversion_factor) or 1)
 	expected, received = sum(flt(row.requested_return_qty) for row in request.items), sum(returned.values())
-	from vuna_transport.services.execution.return_receipt_outcome_service import totals as receipt_totals
-
-	decisions = receipt_totals(request)
 	complete = bool(expected) and all(
 		flt(
 			returned[row.name if depot else row.get("delivery_note_item") or row.get("sales_invoice_item")]
-			- flt(row.requested_return_qty)
-			+ decisions[row.name]["declined"],
+			- flt(row.requested_return_qty),
 			row.precision("requested_return_qty"),
 		)
 		>= 0
@@ -359,15 +358,6 @@ def create_return_documents(return_request: str) -> list[dict]:
 							0,
 						),
 					)
-			from vuna_transport.services.execution.return_receipt_outcome_service import receipt_stock_limit
-
-			for row in rows:
-				limit = receipt_stock_limit(request, row)
-				if limit is not None:
-					remaining[row.name] = min(
-						remaining[row.name],
-						max(limit - flt(posted.get(row.get(SOURCE_FIELDS[source.doctype]))), 0),
-					)
 			if not any(remaining.values()):
 				continue
 			target = (
@@ -541,12 +531,6 @@ def validate_target(doc, request):
 		return validate_commercial_document(doc, request)
 	require_document_permission(request, "read")
 	frappe.db.get_value("Return Request", request.name, "name", for_update=True)
-	if request.get("receipt_outcomes"):
-		# Reload under the same lock used by receipt decisions, avoiding stale allowances.
-		request.reload()
-		from vuna_transport.services.execution.return_receipt_outcome_service import validate_receipt_document
-
-		validate_receipt_document(doc, request)
 	if request.docstatus != 1 or request.company != doc.company:
 		frappe.throw(_("Return documents require a submitted same-company Return Request."))
 	if doc.doctype == "Stock Entry" and doc.get("outgoing_stock_entry"):

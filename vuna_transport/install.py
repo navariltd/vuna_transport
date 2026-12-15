@@ -25,12 +25,117 @@ def after_install():
 	ensure_item_transport_requirement()
 	ensure_sales_invoice_return_reference()
 	ensure_vehicle_inventory()
+	ensure_inspection_transfer_fields()
+	ensure_sales_order_transport_progress()
+	ensure_other_source_transport_progress()
 	ensure_transport_uoms()
 	normalize_transport_cost_natures()
 	ensure_transport_demand_sources()
 	ensure_dispatch_scan_roles()
 	ensure_delivery_methods()
 	initialize_driver_stock_policy()
+	from vuna_transport.services.planning.source_transport_progress_service import backfill_progress
+
+	backfill_progress()
+	from vuna_transport.services.planning.source_transport_progress_service import backfill_other_sources
+
+	backfill_other_sources()
+
+
+def ensure_sales_order_transport_progress():
+	_ensure_source_transport_progress("Sales Order")
+
+
+def ensure_other_source_transport_progress():
+	for kind in ("Material Request", "Purchase Order", "Return Request"):
+		_ensure_source_transport_progress(kind)
+
+
+def _ensure_source_transport_progress(kind):
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	fields = [
+		{
+			"fieldname": "vuna_transport_progress_tab",
+			"fieldtype": "Tab Break",
+			"label": "Transport Progress",
+			"insert_after": "receipt_outcomes" if kind == "Return Request" else "connections_tab",
+			"depends_on": "eval:!doc.__islocal && doc.material_request_type == 'Material Transfer'"
+			if kind == "Material Request"
+			else "eval:!doc.__islocal",
+		},
+		{
+			"fieldname": "vuna_transport_progress_html",
+			"fieldtype": "HTML",
+			"label": "Transport Progress",
+			"insert_after": "vuna_transport_progress_tab",
+		},
+	]
+	previous = "vuna_transport_progress_html"
+	for fieldname, fieldtype, label in (
+		("vuna_transport_planning_status", "Data", "Transport Planning Status"),
+		("vuna_transport_execution_status", "Data", "Transport Execution Status"),
+		("vuna_transport_progress_data", "Long Text", "Transport Progress Data"),
+		("vuna_transport_progress_updated_on", "Datetime", "Transport Progress Updated On"),
+	):
+		fields.append(
+			{
+				"fieldname": fieldname,
+				"fieldtype": fieldtype,
+				"label": label,
+				"insert_after": previous,
+				"read_only": 1,
+				"hidden": 1,
+				"allow_on_submit": 1,
+				"no_copy": 1,
+			}
+		)
+		previous = fieldname
+	for field in fields:
+		field["module"] = "Vuna Transport"
+	create_custom_fields({kind: fields})
+
+
+def ensure_inspection_transfer_fields():
+	"""Install row-level inspection lineage without replacing existing custom fields."""
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	create_custom_fields(
+		{
+			"Stock Entry": [
+				{
+					"fieldname": "vuna_inspection_transfer",
+					"fieldtype": "Check",
+					"label": "Inspection Transfer",
+					"hidden": 1,
+					"read_only": 1,
+					"no_copy": 0,
+					"module": "Vuna Transport",
+				}
+			],
+			"Stock Entry Detail": [
+				{
+					"fieldname": "vuna_return_inspection",
+					"fieldtype": "Link",
+					"label": "Return Inspection",
+					"options": "Return Inspection",
+					"read_only": 1,
+					"no_copy": 0,
+					"search_index": 1,
+					"module": "Vuna Transport",
+				},
+				{
+					"fieldname": "vuna_return_inspection_result",
+					"fieldtype": "Data",
+					"label": "Inspection Result Row",
+					"hidden": 1,
+					"read_only": 1,
+					"no_copy": 0,
+					"module": "Vuna Transport",
+				},
+			],
+		}
+	)
 
 
 def ensure_vehicle_inventory():

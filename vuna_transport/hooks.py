@@ -176,12 +176,20 @@ doc_events = {
 		"validate": "vuna_transport.services.routing.location_service.synchronize_address_location",
 	},
 	"Sales Order": {
+		"before_change": "vuna_transport.services.planning.sales_order_closure_service.guard_status_change",
+		"on_change": [
+			"vuna_transport.services.planning.sales_order_closure_service.sync_status_change",
+			"vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		],
 		"validate": [
 			"vuna_transport.services.execution.multi_source_return_service.validate_linked_document",
 			"vuna_transport.services.demand.delivery_method_service.validate_sales_order_delivery_method",
 			"vuna_transport.services.execution.shipment_diversion_documents.validate_diversion_document",
 		],
-		"before_update_after_submit": "vuna_transport.services.demand.delivery_method_service.validate_sales_order_delivery_method",
+		"before_update_after_submit": [
+			"vuna_transport.services.planning.sales_order_closure_service.guard_status_change",
+			"vuna_transport.services.demand.delivery_method_service.validate_sales_order_delivery_method",
+		],
 		"before_cancel": [
 			"vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",
 			"vuna_transport.services.planning.demand_lifecycle_service.guard_source_cancellation",
@@ -206,8 +214,15 @@ doc_events = {
 		"after_delete": "vuna_transport.services.execution.multi_source_return_service.sync_document",
 	},
 	"Delivery Note": {
-		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
-		"after_delete": "vuna_transport.services.execution.multi_source_return_service.sync_document",
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		"before_validate": [
+			"vuna_transport.services.planning.allocation_deferral_service.guard_delivery_note_edits",
+			"vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
+		],
+		"after_delete": [
+			"vuna_transport.services.execution.multi_source_return_service.sync_document",
+			"vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		],
 		"validate": [
 			"vuna_transport.services.execution.multi_source_return_service.validate_linked_document",
 			"vuna_transport.services.execution.lineage_service.populate_delivery_note_delivery_links",
@@ -224,6 +239,7 @@ doc_events = {
 			"vuna_transport.services.execution.vehicle_inventory_service.validate_stock_document",
 		],
 		"before_cancel": [
+			"vuna_transport.services.execution.transport_handover_service.guard_note_removal",
 			"vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",
 			"vuna_transport.services.execution.shipment_diversion_documents.prepare_document_removal",
 			"vuna_transport.services.execution.return_service.prepare_sales_return_cancellation",
@@ -249,6 +265,7 @@ doc_events = {
 		],
 	},
 	"Return Inspection": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"on_update": "vuna_transport.services.execution.multi_source_return_service.sync_document",
 		"after_delete": "vuna_transport.services.execution.multi_source_return_service.sync_document",
 		"before_cancel": "vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",
@@ -309,9 +326,15 @@ doc_events = {
 		"on_trash": "vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",
 	},
 	"Stock Entry": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
-		"after_delete": "vuna_transport.services.execution.multi_source_return_service.sync_document",
+		"after_delete": [
+			"vuna_transport.services.execution.multi_source_return_service.sync_document",
+			"vuna_transport.services.execution.inspection_transfer_service.sync_transfer",
+			"vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		],
 		"validate": [
+			"vuna_transport.services.execution.inspection_transfer_service.validate_transfer",
 			"vuna_transport.services.execution.multi_source_return_service.validate_linked_document",
 			"vuna_transport.services.execution.shipment_diversion_documents.validate_diversion_document",
 			"vuna_transport.services.execution.warehouse_receipt_service.validate_warehouse_receipt",
@@ -334,6 +357,7 @@ doc_events = {
 			"vuna_transport.services.execution.allocation_transfer_service.guard_allocation_stock_cancellation",
 			"vuna_transport.services.execution.transfer_execution_service.guard_dispatch_cancellation",
 			"vuna_transport.services.execution.return_v2_service.prepare_return_stock_entry_removal",
+			"vuna_transport.services.execution.inspection_transfer_service.lock_transfer",
 		],
 		"on_submit": [
 			"vuna_transport.services.execution.multi_source_return_service.sync_document",
@@ -343,6 +367,7 @@ doc_events = {
 			"vuna_transport.services.execution.unplanned_pickup_service.sync_collection_stock",
 			"vuna_transport.services.execution.return_pickup_service.sync_pickup_stock",
 			"vuna_transport.services.execution.return_v2_service.sync_return_inspection_from_stock_entry",
+			"vuna_transport.services.execution.inspection_transfer_service.sync_transfer",
 			"vuna_transport.services.execution.allocation_transfer_service.sync_allocation_stock",
 			"vuna_transport.services.execution.transfer_execution_service.sync_dispatch_load_status",
 			"vuna_transport.services.execution.transfer_proof_service.sync_receipt_stock",
@@ -356,6 +381,7 @@ doc_events = {
 			"vuna_transport.services.execution.unplanned_pickup_service.sync_collection_stock",
 			"vuna_transport.services.execution.return_pickup_service.sync_pickup_stock",
 			"vuna_transport.services.execution.return_v2_service.sync_return_inspection_from_stock_entry",
+			"vuna_transport.services.execution.inspection_transfer_service.sync_transfer",
 			"vuna_transport.services.execution.allocation_transfer_service.sync_allocation_stock",
 			"vuna_transport.services.execution.transfer_execution_service.sync_dispatch_load_status",
 			"vuna_transport.services.execution.transfer_proof_service.sync_receipt_stock",
@@ -364,17 +390,26 @@ doc_events = {
 			"vuna_transport.services.execution.multi_source_return_service.prepare_document_removal",
 			"vuna_transport.services.execution.shipment_diversion_documents.prepare_document_removal",
 			"vuna_transport.services.execution.return_v2_service.prepare_return_stock_entry_removal",
+			"vuna_transport.services.execution.inspection_transfer_service.lock_transfer",
 		],
-		"on_update": "vuna_transport.services.execution.multi_source_return_service.sync_document",
+		"on_update": [
+			"vuna_transport.services.execution.multi_source_return_service.sync_document",
+			"vuna_transport.services.execution.inspection_transfer_service.sync_transfer",
+		],
 	},
 	"Delivery Trip": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		"before_update_after_submit": "vuna_transport.services.execution.transport_handover_service.validate_trip_custody",
 		"before_cancel": [
+			"vuna_transport.services.execution.transport_handover_service.guard_trip_removal",
 			"vuna_transport.services.execution.shipment_diversion_execution.guard_execution_removal",
 			"vuna_transport.services.execution.direct_supplier_pickup_service.guard_trip_cancellation",
 			"vuna_transport.services.execution.transfer_execution_service.guard_trip_stock_cancellation",
 			"vuna_transport.services.execution.lineage_service.prepare_delivery_trip_cancellation",
 		],
 		"validate": [
+			"vuna_transport.services.execution.transport_handover_service.validate_trip_custody",
+			"vuna_transport.services.fleet.crew_service.validate_trip_crew",
 			"vuna_transport.services.execution.lineage_service.validate_delivery_trip",
 			"vuna_transport.services.routing.trip_route_estimate_service.validate_trip_estimate",
 		],
@@ -386,6 +421,7 @@ doc_events = {
 			"vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
 		],
 		"on_submit": [
+			"vuna_transport.services.execution.handover_allocation_service.sync_trip",
 			"vuna_transport.services.execution.trip_task_service.sync_task_plan",
 			"vuna_transport.services.execution.trip_task_service.sync_task_execution",
 			"vuna_transport.services.execution.lineage_service.submit_delivery_trip",
@@ -394,12 +430,14 @@ doc_events = {
 			"vuna_transport.services.mobile.mobile_notification_service.notify_delivery_trip",
 		],
 		"on_update_after_submit": [
+			"vuna_transport.services.execution.handover_allocation_service.sync_trip",
 			"vuna_transport.services.execution.trip_task_service.sync_task_execution",
 			"vuna_transport.services.mobile.mobile_trip_execution_service.synchronize_mobile_trip_execution_status",
 			"vuna_transport.services.fleet.vehicle_allocation_service.sync_allocation_execution_status_for_delivery_trip",
 			"vuna_transport.services.mobile.mobile_notification_service.notify_delivery_trip",
 		],
 		"on_cancel": [
+			"vuna_transport.services.execution.handover_allocation_service.sync_trip",
 			"vuna_transport.services.execution.trip_task_service.cancel_tasks",
 			"vuna_transport.services.execution.lineage_service.cancel_delivery_trip",
 			"vuna_transport.services.execution.lineage_service.unlink_delivery_trip",
@@ -410,12 +448,16 @@ doc_events = {
 			"vuna_transport.services.execution.lineage_service.unlink_delivery_trip",
 			"vuna_transport.services.execution.trip_task_service.remove_draft_tasks",
 		],
-		"after_delete": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
+		"after_delete": [
+			"vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
+			"vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		],
 	},
 	"Expense Claim": {
 		"on_update": "vuna_transport.services.mobile.mobile_notification_service.notify_expense_claim",
 	},
 	"Proof of Delivery": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"on_submit": [
 			"vuna_transport.services.execution.trip_task_service.sync_task_execution",
 			"vuna_transport.services.execution.shipment_diversion_execution.sync_diversion_execution",
@@ -426,6 +468,7 @@ doc_events = {
 		],
 	},
 	"Material Request": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"validate": "vuna_transport.services.demand.delivery_method_service.validate_source_delivery_method",
 		"before_update_after_submit": "vuna_transport.services.demand.delivery_method_service.validate_source_delivery_method",
 		"on_submit": "vuna_transport.services.demand.source_policy_service.automatically_create_from_source",
@@ -434,6 +477,7 @@ doc_events = {
 		"on_update": "vuna_transport.services.mobile.mobile_notification_service.notify_material_request",
 	},
 	"Purchase Order": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"validate": "vuna_transport.services.demand.supplier_pickup_demand_service.validate_supplier_pickup_order",
 		"before_update_after_submit": "vuna_transport.services.demand.supplier_pickup_demand_service.validate_supplier_pickup_order",
 		"on_submit": "vuna_transport.services.demand.source_policy_service.automatically_create_from_source",
@@ -441,9 +485,13 @@ doc_events = {
 		"before_cancel": "vuna_transport.services.planning.demand_lifecycle_service.guard_source_cancellation",
 	},
 	"Purchase Receipt": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"before_validate": "vuna_transport.services.execution.vehicle_inventory_service.apply_vehicle_dimensions",
 		"before_submit": "vuna_transport.services.execution.vehicle_inventory_service.validate_stock_document",
-		"after_delete": "vuna_transport.services.execution.direct_supplier_pickup_service.sync_supplier_receipt",
+		"after_delete": [
+			"vuna_transport.services.execution.direct_supplier_pickup_service.sync_supplier_receipt",
+			"vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		],
 		"on_update": "vuna_transport.services.execution.direct_supplier_pickup_service.sync_supplier_receipt",
 		"on_submit": "vuna_transport.services.execution.direct_supplier_pickup_service.sync_supplier_receipt",
 		"on_cancel": "vuna_transport.services.execution.direct_supplier_pickup_service.sync_supplier_receipt",
@@ -453,6 +501,7 @@ doc_events = {
 	},
 	"Vehicle": {
 		"validate": [
+			"vuna_transport.services.fleet.vehicle_cost_structure_service.guard_vehicle_change",
 			"vuna_transport.services.fleet.fleet_service.validate_vehicle",
 			"vuna_transport.services.execution.vehicle_inventory_service.validate_vehicle_warehouse",
 		],
@@ -464,11 +513,29 @@ doc_events = {
 		"on_cancel": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
 	},
 	"Transport Load": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		"after_delete": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"before_cancel": "vuna_transport.services.execution.trip_task_service.guard_task_source_cancellation",
 		"on_update": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
 	},
 	"Transport Demand": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		"after_delete": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"before_cancel": "vuna_transport.services.execution.trip_task_service.guard_task_source_cancellation",
+	},
+	"Return Request": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+	},
+	"Transport Trip Task": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		"after_delete": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+	},
+	"Shipment Diversion": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+	},
+	"Delivery Order": {
+		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
+		"after_delete": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 	},
 	"Asset": {
 		"on_update": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
@@ -540,6 +607,9 @@ fixtures = [
 ]
 
 after_migrate = [
+	"vuna_transport.install.ensure_other_source_transport_progress",
+	"vuna_transport.install.ensure_sales_order_transport_progress",
+	"vuna_transport.install.ensure_inspection_transfer_fields",
 	"vuna_transport.install.ensure_vehicle_inventory",
 	"vuna_transport.install.ensure_sales_invoice_return_reference",
 	"vuna_transport.install.ensure_item_transport_requirement",
@@ -594,6 +664,7 @@ before_tests = "vuna_transport.setup.utils.before_tests"
 # 	"Task": "vuna_transport.custom.task.CustomTaskMixin"
 # }
 extend_doctype_class = {
+	"Delivery Trip": ["vuna_transport.overrides.delivery_trip.HubHandoverTripMixin"],
 	"Inventory Dimension": ["vuna_transport.overrides.inventory_dimension.TransportVehicleDimensionMixin"],
 	"Quality Inspection": ["vuna_transport.overrides.quality_inspection.ReturnQualityInspectionMixin"],
 }

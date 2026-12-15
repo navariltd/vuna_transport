@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import re
 
 import frappe
@@ -178,6 +179,8 @@ def get_assigned_delivery_trips(installation_id, device_identifier=None):
 			"name",
 			"status",
 			"company",
+			"modified",
+			"docstatus",
 			"vehicle",
 			"driver",
 			"departure_time",
@@ -221,6 +224,11 @@ def get_mobile_offline_manifest(installation_id, device_identifier=None):
 	assigned = get_assigned_delivery_trips(installation_id, device_identifier)
 	if not assigned.get("linked"):
 		return _offline_manifest_response(assigned)
+	from vuna_transport.services.mobile.mobile_offline_access_service import issue_offline_access
+
+	offline_access = issue_offline_access(
+		installation_id, device_identifier, (assigned.get("driver") or {}).get("name")
+	)
 
 	active_trips = [
 		trip for trip in assigned.get("trips", []) if trip.get("status") not in ("Completed", "Cancelled")
@@ -234,7 +242,7 @@ def get_mobile_offline_manifest(installation_id, device_identifier=None):
 		)
 	)[:1000]
 	if not note_names:
-		return _offline_manifest_response(assigned)
+		return _offline_manifest_response(assigned, offline_access=offline_access)
 
 	notes = {
 		row.name: row
@@ -245,6 +253,8 @@ def get_mobile_offline_manifest(installation_id, device_identifier=None):
 				"name",
 				"customer",
 				"customer_name",
+				"modified",
+				"docstatus",
 				"posting_date",
 				"posting_time",
 				"status",
@@ -303,18 +313,37 @@ def get_mobile_offline_manifest(installation_id, device_identifier=None):
 				}
 			)
 
-	return _offline_manifest_response(assigned, delivery_notes)
+	return _offline_manifest_response(assigned, delivery_notes, offline_access=offline_access)
 
 
-def _offline_manifest_response(assigned, delivery_notes=None):
+def _offline_manifest_response(assigned, delivery_notes=None, offline_access=None):
+	trips = assigned.get("trips") or []
+	notes = delivery_notes or []
+	# Treat an exact boundary conservatively: do not claim a complete offline
+	# package when the bounded queries may have excluded additional work.
+	limit_reached = (
+		len(trips) >= 100
+		or sum(len(trip.get("stops") or []) for trip in trips) >= 1000
+		or len(notes) >= 1000
+		or sum(len(note["delivery_note"].get("items") or []) for note in notes) >= 10000
+	)
 	response = {
 		"assigned": assigned,
 		"delivery_notes": delivery_notes or [],
 		"rejection_reasons": _get_rejection_reasons(),
 		"synced_at": now_datetime(),
+		"download_warnings": [
+			_(
+				"The assigned work reached a download limit. Some trip data may be missing; review assignments before working offline."
+			)
+		]
+		if limit_reached
+		else [],
 	}
 	if assigned.get("linked"):
 		response["map_config"] = get_mobile_map_configuration()
+		if offline_access is not None:
+			response["offline_access"] = offline_access
 	return response
 
 
@@ -452,6 +481,18 @@ def prepare_mobile_proof_of_delivery(installation_id, trip_name, stop_name, devi
 	driver = _require_mobile_driver(installation_id, device_identifier)
 	trip = _get_assigned_trip(trip_name, driver.name)
 	stop = _get_trip_stop(trip.name, stop_name)
+	submitted_name = frappe.db.get_value(
+		"Proof of Delivery",
+		{
+			"delivery_trip": trip.name,
+			"delivery_stop": stop_name,
+			"transport_trip_task": ["is", "not set"],
+			"docstatus": 1,
+		},
+		"name",
+	)
+	if submitted_name:
+		return _serialize_pod(frappe.get_doc("Proof of Delivery", submitted_name))
 	_record_mobile_stop_arrival(trip, stop)
 	pod_name = create_proof_of_delivery(trip.name, stop_name)
 	return _serialize_pod(frappe.get_doc("Proof of Delivery", pod_name))
@@ -472,6 +513,7 @@ def submit_mobile_proof_of_delivery(
 	request_id = (payload.get("request_id") or "").strip()
 	if not MOBILE_REQUEST_ID_PATTERN.fullmatch(request_id):
 		frappe.throw(_("A valid mobile request ID is required."))
+	payload_digest = hashlib.sha256(frappe.as_json(payload).encode()).hexdigest()
 	existing_name = frappe.db.get_value(
 		"Proof of Delivery",
 		{"mobile_request_id": request_id, "docstatus": ["!=", 2]},
@@ -482,6 +524,8 @@ def submit_mobile_proof_of_delivery(
 		if existing.delivery_trip != trip.name or existing.delivery_stop != stop_name:
 			frappe.throw(_("This mobile request ID belongs to another delivery."))
 		if existing.docstatus == 1:
+			if existing.get("payload_hash") and existing.payload_hash != payload_digest:
+				frappe.throw(_("This request ID has already been used with different proof data."))
 			return _mobile_pod_submission_response(
 				existing,
 				installation_id,
@@ -507,9 +551,16 @@ def submit_mobile_proof_of_delivery(
 	pod.delivery_datetime = now_datetime()
 	pod.remarks = payload.get("remarks")
 	pod.notes = payload.get("notes")
-	pod.signature = payload.get("signature")
-	pod.delivery_photo = payload.get("delivery_photo")
+	from vuna_transport.services.mobile.transport_evidence_service import (
+		apply_evidence,
+		apply_legacy_attachments,
+	)
+
+	apply_legacy_attachments(pod, payload)
+	if "evidence" in payload:
+		apply_evidence(pod, payload["evidence"])
 	pod.mobile_request_id = request_id
+	pod.payload_hash = payload_digest
 	from vuna_transport.services.mobile.location_evidence import apply_device_location
 
 	apply_device_location(pod, payload)
@@ -529,6 +580,9 @@ def submit_mobile_proof_of_delivery(
 		item.rejection_reason = values.get("rejection_reason")
 		item.rejection_reason_remarks = values.get("rejection_reason_remarks")
 
+	from vuna_transport.services.execution.return_goods_location_service import apply_mobile_goods_location
+
+	apply_mobile_goods_location(pod, payload)
 	pod.save()
 	pod.submit()
 	return _mobile_pod_submission_response(
@@ -561,6 +615,9 @@ def upload_mobile_pod_attachment(
 	filename,
 	device_identifier=None,
 	content_encoding="base64",
+	evidence_id=None,
+	evidence_source=None,
+	evidence_caption=None,
 ):
 	"""Attach one private signature or delivery photo to an assigned draft POD."""
 	driver = _require_mobile_driver(installation_id, device_identifier)
@@ -569,6 +626,10 @@ def upload_mobile_pod_attachment(
 	pod = frappe.get_doc("Proof of Delivery", pod_name)
 	if pod.delivery_trip != trip.name or pod.delivery_stop != stop_name or pod.docstatus != 0:
 		frappe.throw(_("Attachments can only be added to this stop's draft Proof of Delivery."))
+	if attachment_type == "evidence":
+		from vuna_transport.services.mobile.transport_evidence_service import upload_evidence
+
+		return upload_evidence(pod, content, content_encoding, evidence_id, evidence_source, evidence_caption)
 	fieldname = {"signature": "signature", "delivery_photo": "delivery_photo"}.get(attachment_type)
 	if not fieldname:
 		frappe.throw(_("Unsupported Proof of Delivery attachment type."))
@@ -584,6 +645,13 @@ def upload_mobile_pod_attachment(
 		frappe.throw(_("The attachment data is invalid."))
 	if len(file_content) > 8 * 1024 * 1024:
 		frappe.throw(_("Proof of Delivery attachments cannot exceed 8 MB."))
+	if attachment_type == "delivery_photo":
+		import secrets
+
+		from vuna_transport.services.mobile.transport_evidence_service import decode_photo
+
+		file_content, extension, _digest = decode_photo(content, content_encoding, max_bytes=8 * 1024 * 1024)
+		filename = secrets.token_hex(24) + extension
 
 	# A mobile request can be retried when the upload response is interrupted. Reuse
 	# an identical field attachment instead of creating another File record.
@@ -786,9 +854,12 @@ def _has_map_coordinates(latitude, longitude):
 
 
 def _serialize_pod(pod):
+	from vuna_transport.services.mobile.transport_evidence_service import serialize_evidence
+
 	return {
 		"name": pod.name,
 		"docstatus": pod.docstatus,
+		"modified": pod.get("modified"),
 		"status": pod.status,
 		"delivery_trip": pod.delivery_trip,
 		"delivery_stop": pod.delivery_stop,
@@ -799,9 +870,11 @@ def _serialize_pod(pod):
 		"received_by": pod.received_by,
 		"receiver_phone": pod.receiver_phone,
 		"remarks": pod.remarks,
+		"goods_location": pod.get("goods_location"),
 		"notes": pod.notes,
 		"signature": pod.signature,
 		"delivery_photo": pod.delivery_photo,
+		"evidence": serialize_evidence(pod),
 		"rejection_reasons": _get_rejection_reasons(),
 		"items": [
 			{
@@ -962,6 +1035,7 @@ def _attach_transport_tasks(trip, stops):
 			"name",
 			"delivery_stop",
 			"task_type",
+			"modified",
 			"shipment_diversion",
 			"status",
 			"address",
@@ -1020,6 +1094,8 @@ def _attach_transport_tasks(trip, stops):
 			or "Depot"
 		)
 		customer_tasks = [task for task in stop["tasks"] if task.task_type == "Customer Delivery"]
+		if not stop.get("delivery_note") and any(task.task_type == "Return Pickup" for task in stop["tasks"]):
+			stop["can_complete_delivery"] = False
 		if customer_tasks:
 			stop["can_complete_delivery"] = bool(getattr(trip, "vuna_actual_start", None)) and any(
 				task.status not in TERMINAL_TASK_STATUSES for task in customer_tasks

@@ -189,7 +189,6 @@
    "in_list_view": 1,
    "label": "UOM",
    "options": "UOM",
-   "description": "Choose the unit being returned; quantities and prices are converted using this item's conversion factor.",
    "reqd": 1,
    "columns": 1
   },

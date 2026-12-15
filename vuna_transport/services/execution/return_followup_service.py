@@ -98,12 +98,12 @@ def indexed_documents(request, *, omit=None):
 		key = receipt_source_key(request, receipt) if receipt else (None, None)
 		if ("Return Inspection", inspection.name) != omit:
 			result.append((inspection, "Return Inspection", key))
-		if (
-			inspection.get("stock_entry")
-			and ("Stock Entry", inspection.stock_entry) not in seen
-			and ("Stock Entry", inspection.stock_entry) != omit
-		):
-			doc = frappe.get_doc("Stock Entry", inspection.stock_entry)
+		from vuna_transport.services.execution.inspection_transfer_service import transfer_names
+
+		for name in transfer_names(inspection):
+			if ("Stock Entry", name) in seen or ("Stock Entry", name) == omit:
+				continue
+			doc = frappe.get_doc("Stock Entry", name)
 			if doc.docstatus != 2:
 				seen.add((doc.doctype, doc.name))
 				result.append((doc, "Stock Movement", key))
@@ -141,10 +141,9 @@ def inspection_progress(request, receipts=None):
 			complete = disposed = False
 			continue
 		inspection = frappe.get_doc("Return Inspection", name)
-		disposed = disposed and bool(
-			inspection.stock_entry
-			and frappe.db.get_value("Stock Entry", inspection.stock_entry, "docstatus") == 1
-		)
+		from vuna_transport.services.execution.inspection_transfer_service import is_disposed
+
+		disposed = disposed and is_disposed(inspection)
 		physical = {row.name: row for row in doc.items}
 		for result in inspection.results:
 			ref = (
@@ -261,19 +260,7 @@ def source_returned_rows(request, key):
 	rows = [
 		row for row in request.items if (row.get("source_document_type"), row.get("source_document")) == key
 	]
-	if not request.get("receipt_outcomes"):
-		return rows
-	from copy import copy
-
-	from vuna_transport.services.execution.return_receipt_outcome_service import totals
-
-	decisions = totals(request)
-	result = []
-	for row in rows:
-		view = copy(row)
-		view.requested_return_qty = max(flt(row.requested_return_qty) - decisions[row.name]["declined"], 0)
-		result.append(view)
-	return result
+	return rows
 
 
 def collection_stock(request):
@@ -360,10 +347,6 @@ def source_commercial_complete(request, selected):
 	decision = selected.get("commercial_resolution")
 	if not source_complete(request, key):
 		return False
-	if request.get("receipt_outcomes") and all(
-		not flt(row.requested_return_qty) for row in source_returned_rows(request, key)
-	):
-		return True  # A manager declined every item; no goods were received or credited.
 	if decision == "No Further Action":
 		return bool(
 			selected.get("resolution_remarks") and selected.get("resolved_by") and selected.get("resolved_on")

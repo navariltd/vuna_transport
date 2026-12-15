@@ -479,7 +479,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 	get_configured_filter_values(filters) {
 		return Object.fromEntries(
 			[...this.configured_filter_keys]
-				.filter((key) => filters[key])
+				.filter((key) => filters[key] !== "" && filters[key] != null)
 				.map((key) => [key, filters[key]])
 		);
 	}
@@ -620,6 +620,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 					source_warehouse: filters.source_warehouse,
 					date_from: filters.required_delivery_date_from,
 					date_to: filters.required_delivery_date_to,
+					planning_filters: this.get_configured_filter_values(filters),
 					start: append ? state.next_start : 0,
 				},
 			});
@@ -673,6 +674,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 					company: filters.company,
 					date_from: filters.required_delivery_date_from,
 					date_to: filters.required_delivery_date_to,
+					planning_filters: this.get_configured_filter_values(filters),
 					start: append ? state.next_start : 0,
 				},
 			});

@@ -36,12 +36,6 @@ def _get_shipment_diversion_context(
 
 	request = read("Return Request", return_request)
 	_require_dispatcher(request)
-	if request.get("receipt_outcomes"):
-		frappe.throw(
-			_(
-				"Receipt outcomes have already started for this return. Complete its receipt workflow instead of diverting the shipment."
-			)
-		)
 	if (
 		request.docstatus != 1
 		or request.status == "Cancelled"

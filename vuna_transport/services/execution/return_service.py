@@ -29,6 +29,9 @@ RETURN_PHYSICAL_RESOLUTIONS = {
 
 ACTIVE_STATUSES = {
 	"Draft",
+	"Awaiting Pickup",
+	"Partially Collected",
+	"Partially Received",
 	"Awaiting Receipt",
 	"Awaiting Sales Return",
 	"Awaiting Inspection",
@@ -353,9 +356,9 @@ def _get_source_sales_invoices(delivery_note):
 
 
 def get_return_request_state(request):
-	from vuna_transport.services.execution.return_receipt_outcome_service import apply_state
+	from vuna_transport.services.execution.return_progress_service import apply_pickup_stage
 
-	return apply_state(request, _base_return_request_state(request))
+	return apply_pickup_stage(request, _base_return_request_state(request))
 
 
 def _base_return_request_state(request):
@@ -456,6 +459,12 @@ def _base_return_request_state(request):
 	}
 
 
+def _inspection_disposed(name):
+	from vuna_transport.services.execution.inspection_transfer_service import is_disposed
+
+	return is_disposed(frappe.get_doc("Return Inspection", name))
+
+
 def _get_v2_return_request_state(request):
 	"""Derive V2 progress from the linked Sales Return and inspection."""
 	if frappe.db.table_exists("Shipment Diversion") and frappe.db.exists(
@@ -501,10 +510,7 @@ def _get_v2_sales_return_state(request):
 		status = "Awaiting Return Submission"
 	elif not inspection:
 		status = "Awaiting Inspection"
-	elif (
-		not inspection.stock_entry
-		or frappe.db.get_value("Stock Entry", inspection.stock_entry, "docstatus") != 1
-	):
+	elif not _inspection_disposed(inspection.name):
 		status = "Awaiting Disposition"
 	elif _has_completed_commercial_resolution(request):
 		status = "Closed" if request.status == "Closed" else "Resolved"
@@ -550,11 +556,8 @@ def _apply_return_state(request, state):
 	request.open_refused_qty = state.get("open_refused_qty", 0)
 	request.diverted_qty = state.get("diverted_qty", 0)
 	request.return_difference_qty = state["return_difference_qty"]
-	from vuna_transport.services.execution.return_receipt_outcome_service import totals
-
-	receipts = totals(request)
 	for row in request.items:
-		row.refused_qty = receipts[row.name]["refused"]
+		row.refused_qty = 0
 		row.received_qty = state["returned_by_item"].get(
 			row.name
 			if request.get("return_context") == "Depot"
@@ -565,7 +568,6 @@ def _apply_return_state(request, state):
 		row.remaining_qty = max(
 			flt(row.requested_return_qty)
 			- flt(row.received_qty)
-			- flt(state.get("receipt_declined_by_item", {}).get(row.name))
 			- (flt(row.diverted_qty) if request.get("return_context") == "Depot" else 0),
 			0,
 		)
@@ -635,6 +637,9 @@ def recalculate_return_request(return_request):
 				"Completed" if source_commercial_complete(request, source) else "Pending",
 				update_modified=False,
 			)
+	from vuna_transport.services.planning.source_transport_progress_service import sync_document
+
+	sync_document(request)
 	return state
 
 
@@ -909,10 +914,13 @@ def record_custody_transfer(
 		frappe.throw(_("Select the custody now responsible for the goods."))
 	if not responsible_party or responsible_party == "Unknown":
 		frappe.throw(_("Select the party responsible for the goods."))
+	from vuna_transport.services.execution.return_goods_location_service import customer_rejection
+
 	from_custody = request.custody
 	request.custody = to_custody
 	request.responsible_party = responsible_party
-	request.append_custody_event(from_custody, to_custody, responsible_party, remarks)
+	if not customer_rejection(request):
+		request.append_custody_event(from_custody, to_custody, responsible_party, remarks)
 	if request.docstatus == 1:
 		request.flags.ignore_validate_update_after_submit = True
 	request.save()
@@ -1848,6 +1856,7 @@ def create_return_request_from_pod(proof_of_delivery: str):
 			"delivery_address": pod.delivery_address,
 			"return_warehouse": _default_return_warehouse(pod.delivery_note),
 			"return_source": "Failed Delivery" if pod.status == "Failed" else "Delivery Rejection",
+			"custody": pod.get("goods_location"),
 			"initiated_by": "Dispatcher",
 			"delivery_method": "Return Collection",
 			"return_remarks": pod.remarks or pod.notes,

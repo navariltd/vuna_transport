@@ -12,6 +12,9 @@ class TransportSettings(Document):
 
 		validate_branding(self)
 
+		from vuna_transport.services.mobile.mobile_offline_access_service import validate_offline_hours
+
+		validate_offline_hours(self.get("mobile_offline_access_hours"))
 		from vuna_transport.services.execution.vehicle_inventory_service import validate_default_warehouse
 
 		validate_default_warehouse(self)

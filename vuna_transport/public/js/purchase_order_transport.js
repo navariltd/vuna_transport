@@ -8,6 +8,15 @@ frappe.ui.form.on("Purchase Order", {
 		}));
 	},
 	async refresh(frm) {
+		if (frm.fields_dict?.vuna_transport_progress_html)
+			frappe
+				.require("/assets/vuna_transport/js/transport_progress.js")
+				.then(() => vuna_transport.transport_progress.refresh(frm))
+				.catch(() =>
+					frm.fields_dict.vuna_transport_progress_html.$wrapper.text(
+						__("Transport progress could not be loaded. Refresh to retry.")
+					)
+				);
 		if (frm.doc.docstatus !== 1 || !frm.doc.vuna_delivery_method || frm.is_dirty()) return;
 		if (["Closed", "Cancelled", "On Hold", "Stopped", "Completed"].includes(frm.doc.status))
 			return;

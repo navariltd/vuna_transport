@@ -37,6 +37,9 @@ class Row(SimpleNamespace):
 
 class TestReturnReferences(unittest.TestCase):
 	def setUp(self):
+		self.movements = self.enterContext(
+			patch("vuna_transport.services.execution.inspection_transfer_service._movements", return_value=[])
+		)
 		self.framework = self.enterContext(patch.object(service, "frappe"))
 		self.framework.DoesNotExistError = frappe.DoesNotExistError
 
@@ -330,7 +333,9 @@ class TestReturnReferences(unittest.TestCase):
 		self.backlinks["Stock Entry Detail"] = ["PICKUP"]
 		self.backlinks["Return Inspection"] = ["RIN"]
 		self.docs[("Stock Entry", "PICKUP")] = Row(company="Company")
-		self.docs[("Return Inspection", "RIN")] = Row(company="Company", stock_entry="DISPOSITION")
+		self.docs[("Return Inspection", "RIN")] = Row(
+			name="RIN", company="Company", stock_entry="DISPOSITION"
+		)
 		self.docs[("Stock Entry", "DISPOSITION")] = Row(company="Company")
 		metadata = service.build_legacy_reference_metadata(self.request)
 		self.assertEqual(
@@ -341,7 +346,8 @@ class TestReturnReferences(unittest.TestCase):
 		self.backlinks["Return Inspection"] = ["RIN-1", "RIN-2"]
 		self.backlinks["Stock Entry"] = ["DISPOSITION"]
 		for name in ("RIN-1", "RIN-2"):
-			self.docs[("Return Inspection", name)] = Row(company="Company", stock_entry="DISPOSITION")
+			self.docs[("Return Inspection", name)] = Row(name=name, company="Company", stock_entry=None)
+		self.movements.return_value = [Row(stock_entry="DISPOSITION")]
 		self.docs[("Stock Entry", "DISPOSITION")] = Row(company="Company")
 		metadata = service.build_legacy_reference_metadata(self.request)
 		self.assertEqual(

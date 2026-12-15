@@ -115,6 +115,32 @@ class TestDirectDispatchScan(unittest.TestCase):
 		result = service.scan_delivery_note_qr("token", "Loaded")
 		self.assertEqual((result["previous_status"], result["status"]), ("Ready for Loading", "Loaded"))
 
+	def test_dispatch_starts_the_linked_trip_using_the_audit_events_timestamp(self):
+		self.doc.vuna_dispatch_status = "Loaded"
+		trip = frappe._dict(name="TRIP")
+		with (
+			patch.object(service, "_dispatch_trip", return_value=trip),
+			patch(
+				"vuna_transport.services.execution.trip_departure_service.start_delivery_trip",
+				return_value=(trip, True),
+			) as start,
+		):
+			result = service.scan_delivery_note_qr("token", "Dispatched")
+			payload = self.framework.get_doc.call_args.args[0]
+			self.assertEqual(start.call_args.args[:2], (trip, payload["scanned_at"]))
+			self.assertIn("EVENT-1", start.call_args.args[2])
+			self.assertEqual((result["delivery_trip"], result["trip_started"]), ("TRIP", True))
+
+	def test_loading_and_duplicate_dispatch_never_attempt_to_start_a_trip(self):
+		with patch.object(service, "_dispatch_trip") as trip:
+			self.framework.get_roles.return_value = ["Loader"]
+			service.scan_delivery_note_qr("token", "Loaded")
+			self.framework.get_roles.return_value = ["Gate Officer"]
+			self.doc.vuna_dispatch_status = "Dispatched"
+			with self.assertRaises(ValueError):
+				service.scan_delivery_note_qr("token", "Dispatched")
+			trip.assert_not_called()
+
 	def test_duplicate_is_identified_without_creating_an_event_or_changing_stock_status(self):
 		for action, role in (("Loaded", "Loader"), ("Dispatched", "Gate Officer")):
 			with self.subTest(action=action):

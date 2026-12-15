@@ -34,6 +34,7 @@ from vuna_transport.services.mobile.mobile_request_service import (
 	search_mobile_material_request_items,
 )
 from vuna_transport.services.mobile.mobile_trip_execution_service import (
+	complete_mobile_delivery_trip,
 	get_mobile_trip_incidents,
 	report_mobile_trip_incident,
 	resolve_mobile_trip_incident,
@@ -114,6 +115,7 @@ def prepare_mobile_transport_proof(
 		_get_rejection_reasons,
 		_require_mobile_driver,
 	)
+	from vuna_transport.services.mobile.transport_evidence_service import serialize_evidence
 
 	driver = _require_mobile_driver(installation_id, device_identifier)
 	task = _lock_task(task_name)
@@ -186,6 +188,7 @@ def prepare_mobile_transport_proof(
 		"receiver_phone": proof.receiver_phone,
 		"signature": proof.signature,
 		"delivery_photo": proof.delivery_photo,
+		"evidence": serialize_evidence(proof),
 		"delivery_datetime": proof.delivery_datetime,
 		"remarks": proof.remarks,
 		"outcome": proof.outcome,
@@ -272,6 +275,24 @@ def get_mobile_offline_work(installation_id: str, device_identifier: str | None 
 
 
 @frappe.whitelist()
+def get_mobile_driver_proofs(
+	installation_id: str, device_identifier: str | None = None, limit: int = 50, start: int = 0
+):
+	from vuna_transport.services.mobile.mobile_proof_history_service import (
+		get_mobile_driver_proofs as history,
+	)
+
+	return history(installation_id, device_identifier, limit, start)
+
+
+@frappe.whitelist()
+def get_mobile_driver_proof(installation_id: str, proof_name: str, device_identifier: str | None = None):
+	from vuna_transport.services.mobile.mobile_proof_history_service import get_mobile_driver_proof as detail
+
+	return detail(installation_id, proof_name, device_identifier)
+
+
+@frappe.whitelist()
 def get_mobile_delivery_trip_details(
 	installation_id: str, trip_name: str, device_identifier: str | None = None
 ):
@@ -328,8 +349,29 @@ def get_mobile_delivery_note_details(
 
 
 @frappe.whitelist(methods=["POST"])
-def start_mobile_trip(installation_id: str, trip_name: str, device_identifier: str | None = None):
-	return start_mobile_delivery_trip(installation_id, trip_name, device_identifier)
+def start_mobile_trip(
+	installation_id: str,
+	trip_name: str,
+	device_identifier: str | None = None,
+	request_id: str | None = None,
+	occurred_at: str | None = None,
+):
+	return start_mobile_delivery_trip(
+		installation_id, trip_name, device_identifier, request_id=request_id, occurred_at=occurred_at
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+def complete_mobile_trip(
+	installation_id: str,
+	trip_name: str,
+	device_identifier: str | None = None,
+	request_id: str | None = None,
+	occurred_at: str | None = None,
+):
+	return complete_mobile_delivery_trip(
+		installation_id, trip_name, device_identifier, request_id=request_id, occurred_at=occurred_at
+	)
 
 
 @frappe.whitelist()
@@ -343,12 +385,14 @@ def report_mobile_incident(
 	trip_name: str,
 	payload: dict | str,
 	device_identifier: str | None = None,
+	request_id: str | None = None,
 ):
 	return report_mobile_trip_incident(
 		installation_id,
 		trip_name,
 		payload,
 		device_identifier,
+		request_id=request_id,
 	)
 
 
@@ -359,6 +403,8 @@ def resolve_mobile_incident(
 	incident_name: str,
 	resolution: str,
 	device_identifier: str | None = None,
+	request_id: str | None = None,
+	occurred_at: str | None = None,
 ):
 	return resolve_mobile_trip_incident(
 		installation_id,
@@ -366,6 +412,8 @@ def resolve_mobile_incident(
 		incident_name,
 		resolution,
 		device_identifier,
+		request_id=request_id,
+		occurred_at=occurred_at,
 	)
 
 
@@ -409,6 +457,9 @@ def upload_mobile_pod_file(
 	filename: str,
 	device_identifier: str | None = None,
 	content_encoding: str = "base64",
+	evidence_id: str | None = None,
+	evidence_source: str | None = None,
+	evidence_caption: str | None = None,
 ):
 	return upload_mobile_pod_attachment(
 		installation_id,
@@ -420,12 +471,24 @@ def upload_mobile_pod_file(
 		filename,
 		device_identifier,
 		content_encoding,
+		evidence_id,
+		evidence_source,
+		evidence_caption,
 	)
 
 
 @frappe.whitelist()
 def get_mobile_trip_request_setup(installation_id: str, trip_name: str, device_identifier: str | None = None):
 	return get_mobile_request_setup(installation_id, trip_name, device_identifier)
+
+
+@frappe.whitelist()
+def get_mobile_trip_offline_action_setup(
+	installation_id: str, trip_name: str, device_identifier: str | None = None
+):
+	from vuna_transport.services.mobile.mobile_request_service import get_mobile_trip_offline_action_setup
+
+	return get_mobile_trip_offline_action_setup(installation_id, trip_name, device_identifier)
 
 
 @frappe.whitelist()
@@ -489,12 +552,14 @@ def create_mobile_trip_material_request(
 	trip_name: str,
 	payload: dict | str,
 	device_identifier: str | None = None,
+	request_id: str | None = None,
 ):
 	return create_mobile_material_request(
 		installation_id,
 		trip_name,
 		payload,
 		device_identifier,
+		request_id=request_id,
 	)
 
 

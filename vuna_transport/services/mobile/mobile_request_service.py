@@ -1,12 +1,14 @@
 """Permission-checked ERPNext and HRMS requests raised by assigned mobile drivers."""
 
 import html
+import math
 import re
 
 import frappe
 from frappe import _
 from frappe.utils import cint, escape_html, flt, getdate, nowdate, strip_html_tags
 
+from vuna_transport.services.mobile.mobile_action_service import durable_mobile_action
 from vuna_transport.services.mobile.mobile_device_service import (
 	_get_assigned_trip,
 	_require_mobile_driver,
@@ -18,6 +20,78 @@ MAX_MATERIAL_REQUEST_ITEMS = 20
 MAX_EXPENSE_CLAIM_ITEMS = 20
 REQUEST_ID_PATTERN = re.compile(r"^[a-f0-9-]{16,64}$", re.IGNORECASE)
 MAX_REQUEST_HISTORY_ROWS = 100
+MAX_OFFLINE_MATERIAL_ITEMS = 1000
+MAX_OFFLINE_WAREHOUSES = 1000
+
+
+def get_mobile_trip_offline_action_setup(installation_id, trip_name, device_identifier=None):
+	"""Bounded, permission-filtered snapshot; never authority to post offline.
+
+	Oversized catalogs are disabled, not silently truncated. Fuel Authorization
+	Card remains an external contract: no generic fuel policy is inferred here.
+	"""
+	from vuna_transport.services.mobile.mobile_trip_execution_service import (
+		INCIDENT_SEVERITIES,
+		INCIDENT_TYPES,
+	)
+
+	setup = get_mobile_request_setup(installation_id, trip_name, device_identifier)
+	can_request = setup["permissions"]["material_request"]
+	can_read_items = frappe.has_permission("Item", "read")
+	search_method = "vuna_transport.api.search_mobile_material_items"
+	overrides = frappe.get_hooks("override_whitelisted_methods").get(search_method, [])
+	override = overrides[-1] if overrides else None
+	items = []
+	if can_request and can_read_items and override:
+		# Custom apps own the driver-visible catalog. Their existing search API
+		# can be bounded/partial; never replace it with a generic stock-item dump.
+		items = frappe.get_attr(override)(
+			installation_id=installation_id, trip_name=trip_name, device_identifier=device_identifier
+		)[:MAX_OFFLINE_MATERIAL_ITEMS]
+	elif can_request and can_read_items:
+		items = frappe.get_list(
+			"Item",
+			filters={"disabled": 0, "is_stock_item": 1, "has_variants": 0},
+			fields=["name", "item_name", "stock_uom"],
+			order_by="name asc",
+			limit_page_length=MAX_OFFLINE_MATERIAL_ITEMS + 1,
+		)
+	items_complete = bool(
+		can_request and can_read_items and not override and len(items) <= MAX_OFFLINE_MATERIAL_ITEMS
+	)
+	warehouses = []
+	can_read_warehouses = frappe.has_permission("Warehouse", "read")
+	if can_read_warehouses:
+		warehouses = frappe.get_list(
+			"Warehouse",
+			filters={"company": setup["trip"]["company"], "is_group": 0, "disabled": 0},
+			fields=["name", "warehouse_name"],
+			order_by="name asc",
+			limit_page_length=MAX_OFFLINE_WAREHOUSES + 1,
+		)
+	warehouses_complete = bool(can_read_warehouses and len(warehouses) <= MAX_OFFLINE_WAREHOUSES)
+	setup["warehouses"] = warehouses if warehouses_complete else []
+	return {
+		"version": 1,
+		"trip": setup["trip"],
+		"incident_setup": {"incident_types": INCIDENT_TYPES, "severities": INCIDENT_SEVERITIES},
+		"request_setup": setup,
+		"material_items": items if items_complete or override else [],
+		"material_items_complete": items_complete,
+		"material_items_partial": bool(override),
+		"warehouses_complete": warehouses_complete,
+		"limits": {"material_items": MAX_OFFLINE_MATERIAL_ITEMS, "warehouses": MAX_OFFLINE_WAREHOUSES},
+		"policy": {
+			"material_request": {
+				"offline_allowed": bool(items_complete or (override and items)),
+				"catalog_method": override or search_method,
+				"purposes": ["Purchase", "Material Issue"] if warehouses_complete else ["Purchase"],
+				"max_items": MAX_MATERIAL_REQUEST_ITEMS,
+			},
+			"fuel_authorization": {"included": False, "managed_by": "existing_external_contract"},
+			"revalidate_on_post": True,
+		},
+	}
 
 
 def get_mobile_requests(installation_id, device_identifier=None, limit=50, trip_name=None):
@@ -353,11 +427,13 @@ def create_mobile_expense_claim(
 	return {"doctype": claim.doctype, "name": claim.name, "status": claim.status, "created": True}
 
 
+@durable_mobile_action("material_request")
 def create_mobile_material_request(
 	installation_id,
 	trip_name,
 	payload,
 	device_identifier=None,
+	request_id=None,
 ):
 	"""Create one ERPNext Material Request draft for review and normal processing."""
 	driver, trip = _get_mobile_request_context(installation_id, trip_name, device_identifier)
@@ -365,10 +441,6 @@ def create_mobile_material_request(
 	require_doctype_permission("Material Request", "create")
 	payload = _parse_payload(payload)
 	request_id = _validate_request_id(payload.get("request_id"))
-	existing = _find_existing_request("Material Request", "terms", request_id)
-	if existing:
-		return {"doctype": "Material Request", "name": existing, "status": "Draft", "created": False}
-
 	purpose = payload.get("purpose") or "Purchase"
 	if purpose not in MATERIAL_REQUEST_PURPOSES:
 		frappe.throw(_("Mobile Material Requests support Purchase or Material Issue only."))
@@ -379,13 +451,22 @@ def create_mobile_material_request(
 	if purpose == "Material Issue" and not warehouse:
 		frappe.throw(_("Select the source Warehouse for a Material Issue request."))
 	if warehouse:
-		warehouse_company = frappe.db.get_value("Warehouse", warehouse, "company")
-		if warehouse_company != trip.company:
-			frappe.throw(_("Warehouse must belong to Company {0}.").format(trip.company))
+		warehouse_details = frappe.db.get_value(
+			"Warehouse", warehouse, ["company", "disabled", "is_group"], as_dict=True
+		)
+		if (
+			not warehouse_details
+			or warehouse_details.company != trip.company
+			or warehouse_details.disabled
+			or warehouse_details.is_group
+		):
+			frappe.throw(_("Select an enabled non-group Warehouse in Company {0}.").format(trip.company))
 
 	items = payload.get("items") or []
 	if not isinstance(items, list) or not items or len(items) > MAX_MATERIAL_REQUEST_ITEMS:
 		frappe.throw(_("Add between 1 and {0} Material Request items.").format(MAX_MATERIAL_REQUEST_ITEMS))
+	if not all(isinstance(row, dict) for row in items):
+		frappe.throw(_("Every requested Item must be an object."))
 	item_names = [row.get("item_code") for row in items if isinstance(row, dict) and row.get("item_code")]
 	item_details = {
 		row.name: row
@@ -412,7 +493,7 @@ def create_mobile_material_request(
 	for row in items:
 		item = item_details.get(row.get("item_code"))
 		quantity = flt(row.get("qty"))
-		if not item or quantity <= 0:
+		if not item or not math.isfinite(quantity) or quantity <= 0:
 			frappe.throw(_("Every requested Item must have a quantity greater than zero."))
 		item_schedule_date = getdate(row.get("schedule_date") or schedule_date)
 		if item_schedule_date < getdate(nowdate()):

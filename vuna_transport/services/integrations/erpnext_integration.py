@@ -130,6 +130,7 @@ def create_delivery_notes_for_load(load):
 		_set_delivery_note_load_lineage(delivery_note, load_rows)
 		delivery_note.vuna_delivery_load = load.name
 		customer.set_note_reference(delivery_note, load, delivery_order_name)
+		_set_delivery_note_transporter_info(delivery_note, get_active_allocation(load, required=False))
 		delivery_note.save()
 		created.append(delivery_note.name)
 
@@ -238,6 +239,7 @@ def create_delivery_notes_for_allocation(allocation):
 				base_note.append("items", values)
 		base_note.vuna_delivery_load = base_load.name
 		customer.set_note_reference(base_note, base_load, base_order)
+		_set_delivery_note_transporter_info(base_note, allocation)
 		base_note.save()
 		created.append(base_note.name)
 
@@ -249,6 +251,16 @@ def create_delivery_notes_for_allocation(allocation):
 		)
 		set_delivery_load_status(load, target_status, _("Delivery Notes created or confirmed for this load"))
 	return created
+
+
+def _set_delivery_note_transporter_info(note, allocation):
+	"""Snapshot the approved allocation when creating a note, not on historical updates."""
+	if not allocation or getattr(allocation, "docstatus", None) != 1:
+		return
+	from vuna_transport.services.execution.delivery_note_transporter_service import allocation_values
+
+	note.update(allocation_values(allocation))
+	# ERPNext fills the transport receipt number/date from the actual Delivery Trip.
 
 
 def _delivery_note_compatibility_key(delivery_note, load):
@@ -574,6 +586,10 @@ def create_delivery_trip_for_load(load):
 	delivery_trip.vuna_current_vehicle_allocation = allocation.name if allocation else None
 	delivery_trip.vuna_current_vehicle = allocation.vehicle if allocation else None
 	delivery_trip.vuna_current_driver = allocation.driver if allocation else None
+	if allocation:
+		from vuna_transport.services.fleet.crew_service import copy_allocation_crew
+
+		copy_allocation_crew(delivery_trip, allocation)
 	delivery_trip.vuna_reallocation_count = 0
 	_populate_delivery_stop_links(delivery_trip, loads)
 	from vuna_transport.services.routing.allocation_route_service import order_trip_stops

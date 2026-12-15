@@ -1,0 +1,134 @@
+{
+ "actions": [],
+ "creation": "2026-12-10 15:21:52.135403",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "delivery_note",
+  "item_code",
+  "expected_qty",
+  "received_qty",
+  "uom",
+  "discrepancy_reason",
+  "delivery_note_item",
+  "item_name",
+  "conversion_factor",
+  "stock_uom",
+  "batch_no",
+  "serial_no",
+  "serial_and_batch_bundle"
+ ],
+ "fields": [
+  {
+   "fieldname": "delivery_note",
+   "label": "Delivery Note",
+   "fieldtype": "Link",
+   "options": "Delivery Note",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "item_code",
+   "label": "Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "expected_qty",
+   "label": "Expected",
+   "fieldtype": "Float",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "received_qty",
+   "label": "Received",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "uom",
+   "label": "UOM",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "discrepancy_reason",
+   "label": "Discrepancy Reason",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "delivery_note_item",
+   "label": "Delivery Note Item",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "item_name",
+   "label": "Item Name",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "conversion_factor",
+   "label": "Conversion Factor",
+   "fieldtype": "Float",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "stock_uom",
+   "label": "Stock UOM",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "batch_no",
+   "label": "Batch",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "serial_no",
+   "label": "Serial Numbers",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "serial_and_batch_bundle",
+   "fieldtype": "Link",
+   "label": "Original Serial and Batch Bundle",
+   "options": "Serial and Batch Bundle",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-10 15:37:31.534686",
+ "modified_by": "Administrator",
+ "module": "Vuna Transport",
+ "name": "Transport Handover Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "idx",
+ "sort_order": "ASC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1
+}

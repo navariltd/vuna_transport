@@ -1,0 +1,42 @@
+{
+ "actions": [],
+ "autoname": "format:VCSC-{YYYY}-{#####}",
+ "creation": "2026-12-13 11:22:48.321024",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "vehicle", "company", "details_column", "previous_cost_structure", "new_cost_structure",
+  "reason_section", "reason", "audit_section", "effective_on", "applied_by", "audit_column", "previous_change"
+ ],
+ "fields": [
+  {"fieldname": "vehicle", "fieldtype": "Link", "label": "Vehicle", "options": "Vehicle", "reqd": 1, "in_list_view": 1, "search_index": 1, "set_only_once": 1},
+  {"fieldname": "company", "fieldtype": "Link", "label": "Company", "options": "Company", "fetch_from": "vehicle.company", "read_only": 1, "in_standard_filter": 1},
+  {"fieldname": "details_column", "fieldtype": "Column Break"},
+  {"fieldname": "previous_cost_structure", "fieldtype": "Link", "label": "Previous Cost Structure", "options": "Transport Cost Structure", "read_only": 1, "reqd": 1, "set_only_once": 1},
+  {"fieldname": "new_cost_structure", "fieldtype": "Link", "label": "New Cost Structure", "options": "Transport Cost Structure", "reqd": 1, "in_list_view": 1, "description": "Takes effect on submission; existing allocation and trip cost snapshots are unchanged."},
+  {"fieldname": "reason_section", "fieldtype": "Section Break"},
+  {"fieldname": "reason", "fieldtype": "Small Text", "label": "Reason", "reqd": 1},
+  {"fieldname": "audit_section", "fieldtype": "Section Break", "label": "Applied Change", "depends_on": "eval:doc.docstatus == 1"},
+  {"fieldname": "effective_on", "fieldtype": "Datetime", "label": "Effective On", "read_only": 1, "no_copy": 1, "in_list_view": 1},
+  {"fieldname": "applied_by", "fieldtype": "Link", "label": "Applied By", "options": "User", "read_only": 1, "no_copy": 1},
+  {"fieldname": "audit_column", "fieldtype": "Column Break"},
+  {"fieldname": "previous_change", "fieldtype": "Link", "label": "Previous Change", "options": "Vehicle Cost Structure Change", "read_only": 1, "no_copy": 1, "set_only_once": 1}
+ ],
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-13 11:22:48.321024",
+ "modified_by": "Administrator",
+ "module": "Vuna Transport",
+ "name": "Vehicle Cost Structure Change",
+ "owner": "Administrator",
+ "permissions": [
+  {"role": "System Manager", "create": 1, "read": 1, "write": 1, "submit": 1, "delete": 1, "print": 1, "report": 1},
+  {"role": "Transport Manager", "create": 1, "read": 1, "write": 1, "submit": 1, "delete": 1, "print": 1, "report": 1},
+  {"role": "Transport Planner", "read": 1, "print": 1},
+  {"role": "Transport Dispatcher", "read": 1, "print": 1}
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
