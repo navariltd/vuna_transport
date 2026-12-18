@@ -901,7 +901,9 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 						: __("Deliver to:")
 				}</span> ${this.escape(destination)}</span></div>
 				${this.render_grouping_details(order)}
-				<div class="dp-order-meta"><a class="dp-order-reference" href="/app/${frappe.router.slug(
+				<div class="dp-order-meta">${this.render_source_reference(
+					order
+				)}<a class="dp-order-reference" href="/app/${frappe.router.slug(
 					this.customer_context.doctype
 				)}/${encodeURIComponent(order.name)}">${this.escape(
 					order.name
@@ -1364,6 +1366,15 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				}</span></div>`;
 			})
 			.join("")}</div>`;
+	}
+
+	render_source_reference(order) {
+		if (!order.source_document_type || !order.source_document) return "";
+		return `<a class="dp-order-reference dp-source-reference" href="/app/${encodeURIComponent(
+			frappe.router.slug(order.source_document_type)
+		)}/${encodeURIComponent(order.source_document)}" title="${this.escape(
+			__("{0}: {1}", [__(order.source_document_type), order.source_document])
+		)}">${this.escape(order.source_document)}</a>`;
 	}
 
 	render_stock(item) {

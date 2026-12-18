@@ -86,7 +86,7 @@
 .dispatch-planning input[type="checkbox"]:indeterminate { background: var(--text-color); border: 0; }
 .dispatch-planning input[type="checkbox"]:indeterminate::after { background: var(--card-bg); border-radius: 1px; content: ""; height: 2px; left: 3px; position: absolute; top: 6px; width: 8px; }
 .dispatch-planning input[type="checkbox"]:disabled { cursor: not-allowed; opacity: 0.5; }
-.dp-order-context { display: grid; gap: 2px 16px; grid-template-columns: minmax(180px, 1fr) minmax(28px, 0.8fr) 420px; min-width: 0; }
+.dp-order-context { display: grid; gap: 2px 16px; grid-template-columns: minmax(180px, 1fr) minmax(28px, 0.8fr) minmax(420px, max-content); min-width: 0; }
 .dp-order-context > * { min-width: 0; }
 .dp-order-identity,
 .dp-order-meta { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 16px; }
@@ -98,6 +98,7 @@
 .dp-order-destination { font-weight: 400; }
 .dp-order-reference { color: var(--text-color); font-size: var(--text-sm); font-weight: 400; text-decoration: underline; text-underline-offset: 2px; }
 .dp-order-reference:hover { color: var(--text-color); text-decoration: underline; }
+.dp-source-reference { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dp-order-toggle { align-self: center; background: transparent; border: 0; border-radius: var(--border-radius); color: var(--dp-secondary-text); cursor: pointer; flex: none; height: 28px; padding: 0; width: 28px; }
 .dp-order-toggle:hover { background: var(--subtle-fg); color: var(--text-color); }
 .dp-order-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }

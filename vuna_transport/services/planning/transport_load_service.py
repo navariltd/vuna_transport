@@ -292,6 +292,8 @@ def planning_demand_context(demand):
 		**{
 			field: demand.get(field)
 			for field in (
+				"source_document_type",
+				"source_document",
 				"delivery_method",
 				"transport_zone",
 				"delivery_group",
