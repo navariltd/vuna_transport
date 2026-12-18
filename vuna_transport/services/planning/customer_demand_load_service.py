@@ -14,6 +14,11 @@ from vuna_transport.services.demand.sales_transport_demand_service import (
 	INACTIVE_SALES_STATUSES,
 	sales_source_key,
 )
+from vuna_transport.services.planning.planning_error_messages import (
+	conflict_message,
+	document_context,
+	planning_message,
+)
 from vuna_transport.services.shared.security_service import require_company_access, require_doctype_permission
 
 
@@ -75,7 +80,20 @@ def available_items(demand, exclude_load=None, lock_source=False, for_execution=
 			else INACTIVE_SALES_STATUSES
 		)
 	):
-		frappe.throw(_("The source Sales Order is no longer open for transport planning."))
+		frappe.throw(
+			planning_message(
+				_("The source Sales Order is no longer open for transport planning."),
+				[
+					document_context(demand),
+					_("Sales Order {0}: status {1}, company {2}.").format(
+						source.name, source.status, source.company
+					),
+				],
+				_(
+					"Remove this demand from the selection, or review the Sales Order's status and company before planning it."
+				),
+			)
+		)
 	by_source = {row.name: row for row in source.items}
 	diverted = pending_diversion_stock(list(by_source))
 	keys = set()
@@ -86,7 +104,18 @@ def available_items(demand, exclude_load=None, lock_source=False, for_execution=
 	for row in demand.items:
 		original = by_source.get(row.source_item)
 		if not original or original.item_code != row.item_code or row.sales_order_item != original.name:
-			frappe.throw(_("Customer demand item lineage no longer matches its Sales Order."))
+			frappe.throw(
+				planning_message(
+					_("This demand item no longer matches its Sales Order row."),
+					[
+						document_context(demand),
+						_("Item {0}, source row {1}.").format(row.item_code, row.source_item),
+					],
+					_(
+						"Review the affected Sales Order and Transport Demand before bundling; the source row may have been removed or replaced."
+					),
+				)
+			)
 		factor = flt(row.conversion_factor)
 		if (
 			not math.isfinite(factor)
@@ -95,7 +124,26 @@ def available_items(demand, exclude_load=None, lock_source=False, for_execution=
 			or original.stock_uom != row.stock_uom
 			or abs(flt(original.conversion_factor) - factor) > 1e-9
 		):
-			frappe.throw(_("Sales Order UOM changed; review this Transport Demand before loading."))
+			frappe.throw(
+				planning_message(
+					_("Sales Order UOM changed; review this Transport Demand before loading."),
+					[
+						document_context(demand),
+						_(
+							"Item {0}: demand uses {1} (conversion {2} {3}); Sales Order uses {4} (conversion {5} {6})."
+						).format(
+							row.item_code,
+							row.transaction_uom,
+							row.conversion_factor,
+							row.stock_uom,
+							original.uom,
+							original.conversion_factor,
+							original.stock_uom,
+						),
+					],
+					_("Reconcile the demand's UOM and conversion with its Sales Order before bundling."),
+				)
+			)
 		keys.add(sales._get_group_key(source, original))
 		# A direct ERPNext delivery may have reduced outstanding source quantity.
 		live = max(sales._get_transport_quantity(original) * factor - flt(diverted.get(original.name)), 0)
@@ -114,9 +162,15 @@ def available_items(demand, exclude_load=None, lock_source=False, for_execution=
 		!= demand.source_key
 	):
 		frappe.throw(
-			_(
-				"Transport Demand {0}: Sales Order delivery grouping changed; review the demand before loading."
-			).format(demand.name),
+			planning_message(
+				_(
+					"Transport Demand {0}: Sales Order delivery grouping changed; review the demand before loading."
+				).format(demand.name),
+				[_("Source Sales Order: {0}.").format(source.name)],
+				_(
+					"Review the delivery date, shipping address, warehouse, transport zone, Delivery Method and delivery group on the Sales Order and reconcile the affected demand before bundling."
+				),
+			),
 			CustomerDemandGroupingChanged,
 		)
 	return result
@@ -160,14 +214,30 @@ def validate_customer_allocations(load, for_execution=False):
 	demands = {name: _read_demand(name, for_execution=for_execution) for name in names}
 	first = demands[names[0]]
 	if len({(d.transport_handling_profile or "").strip() for d in demands.values()}) > 1:
-		frappe.throw(_("Customer demands must have compatible handling profiles."))
+		frappe.throw(
+			conflict_message(_("handling profiles"), list(demands.values()), "transport_handling_profile")
+		)
 	if load.company != first.company or any(d.company != load.company for d in demands.values()):
-		frappe.throw(_("Customer demands must belong to the load company."))
+		frappe.throw(conflict_message(_("companies"), list(demands.values()), "company", load.company))
 	if load.source_warehouse:
 		warehouse = frappe.get_doc("Warehouse", load.source_warehouse)
 		warehouse.check_permission("read")
 		if warehouse.company != load.company or warehouse.is_group or warehouse.disabled:
-			frappe.throw(_("Select an active loading warehouse in the load company."))
+			frappe.throw(
+				planning_message(
+					_("The selected loading warehouse cannot be used."),
+					[
+						_("Warehouse {0}: company {1}, disabled {2}, group warehouse {3}.").format(
+							warehouse.name,
+							warehouse.company,
+							_("Yes") if warehouse.disabled else _("No"),
+							_("Yes") if warehouse.is_group else _("No"),
+						),
+						_("Load company: {0}.").format(load.company),
+					],
+					_("Select an active, non-group Source Warehouse in the load company."),
+				)
+			)
 	elif load.docstatus == 1:
 		frappe.throw(_("Select a Source Warehouse before submitting this Transport Load."))
 	load.movement_type = "Customer Delivery"
@@ -186,7 +256,7 @@ def validate_customer_allocations(load, for_execution=False):
 	stops = {}
 	body_types = {d.required_body_type for d in demands.values() if d.required_body_type}
 	if len(body_types) > 1:
-		frappe.throw(_("Customer demands require incompatible vehicle body types."))
+		frappe.throw(conflict_message(_("vehicle body types"), list(demands.values()), "required_body_type"))
 	load.required_body_type = next(iter(body_types), None)
 	load.refrigeration_required = any(d.refrigeration_required for d in demands.values())
 	load.tail_lift_required = any(d.tail_lift_required for d in demands.values())
@@ -202,13 +272,29 @@ def validate_customer_allocations(load, for_execution=False):
 	)
 	for row in load.delivery_orders:
 		demand = demands[row.transport_demand]
-		if (demand.transport_zone or None) != (
-			load.transport_zone or None
-		) or not delivery_methods_are_compatible(demand.delivery_method, load.delivery_method):
-			frappe.throw(_("Customer demands must share a transport zone and compatible Delivery Method."))
+		if (demand.transport_zone or None) != (load.transport_zone or None):
+			frappe.throw(
+				conflict_message(
+					_("transport zones"), list(demands.values()), "transport_zone", load.transport_zone
+				)
+			)
+		if not delivery_methods_are_compatible(demand.delivery_method, load.delivery_method):
+			frappe.throw(
+				conflict_message(
+					_("Delivery Methods"), list(demands.values()), "delivery_method", load.delivery_method
+				)
+			)
 		value = live[demand.name].get(row.transport_demand_item)
 		if not value or row.transport_demand_item in seen:
-			frappe.throw(_("Select each customer demand item once, from its owning demand."))
+			frappe.throw(
+				planning_message(
+					_("A selected demand item is duplicated or does not belong to this demand."),
+					[document_context(demand), _("Demand item row: {0}.").format(row.transport_demand_item)],
+					_(
+						"Remove the duplicate or invalid selection and select each item only once from its own demand."
+					),
+				)
+			)
 		seen.add(row.transport_demand_item)
 		item = value["row"]
 		qty = flt(row.allocated_quantity, row.precision("allocated_quantity"))
@@ -218,8 +304,17 @@ def validate_customer_allocations(load, for_execution=False):
 			or qty * item.conversion_factor > value["available_stock_qty"] + 1e-6
 		):
 			frappe.throw(
-				_("Selected quantity exceeds the live unallocated quantity for item {0}.").format(
-					item.item_code
+				planning_message(
+					_("The selected quantity is invalid or exceeds the live unallocated quantity."),
+					[
+						document_context(demand),
+						_("Item {0} ({1}): selected {2} {3}; available {4} {3}.").format(
+							item.item_code, item.name, qty, item.transaction_uom, value["available_quantity"]
+						),
+					],
+					_(
+						"Enter a positive quantity no greater than the available amount. Another load or delivery may have used the remaining quantity; refresh planning if needed."
+					),
 				)
 			)
 		ratio = qty / flt(item.transaction_qty)

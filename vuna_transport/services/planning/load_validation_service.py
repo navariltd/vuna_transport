@@ -10,6 +10,7 @@ from vuna_transport.services.demand.delivery_method_service import (
 	canonical_delivery_method,
 	delivery_methods_are_compatible,
 )
+from vuna_transport.services.planning.planning_error_messages import conflict_message
 
 PLANNABLE_DELIVERY_ORDER_STATUSES = ("Open", "Partially Allocated")
 
@@ -225,10 +226,12 @@ def _validate_delivery_order_for_load(load, delivery_order, first_order, for_exe
 
 
 def _raise_incompatible_transport_groups(first_order, delivery_order):
-	first_group = first_order.transport_compatibility_group or _("Not specified")
-	current_group = delivery_order.transport_compatibility_group or _("Not specified")
 	frappe.throw(
-		_("Incompatible Transport Compatibility Groups: '{0}' and '{1}'.").format(first_group, current_group)
+		conflict_message(
+			_("Transport Compatibility Groups"),
+			[first_order, delivery_order],
+			"transport_compatibility_group",
+		)
 	)
 
 

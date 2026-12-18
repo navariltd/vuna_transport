@@ -99,6 +99,8 @@
 .dp-order-reference { color: var(--text-color); font-size: var(--text-sm); font-weight: 400; text-decoration: underline; text-underline-offset: 2px; }
 .dp-order-reference:hover { color: var(--text-color); text-decoration: underline; }
 .dp-source-reference { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-planning-error { margin: 8px 0; }
+.dp-planning-error-detail { margin: 8px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
 .dp-order-toggle { align-self: center; background: transparent; border: 0; border-radius: var(--border-radius); color: var(--dp-secondary-text); cursor: pointer; flex: none; height: 28px; padding: 0; width: 28px; }
 .dp-order-toggle:hover { background: var(--subtle-fg); color: var(--text-color); }
 .dp-order-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
