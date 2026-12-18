@@ -12,7 +12,7 @@ const script = fs.readFileSync(
   "utf8"
 );
 
-function fixture(tab = "customers") {
+function fixture(tab = "customers", timers = { clearTimeout, setTimeout }) {
   const vuna_transport = { DispatchPlanning: {} };
   const frappe = {
     provide() {},
@@ -23,8 +23,7 @@ function fixture(tab = "customers") {
   vm.runInNewContext(script, {
     frappe,
     vuna_transport,
-    clearTimeout,
-    setTimeout,
+    ...timers,
     flt: Number,
     __: (text, args = []) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]),
   });
@@ -243,3 +242,111 @@ test("scroll loading stops on errors or exhausted results, with an explicit retr
   assert.equal(calls, 1);
   assert.doesNotMatch(script, /btn-(?:supplier-|transfer-)?(?:prev|next)/);
 });
+
+test("filter changes request a refresh without clearing the working selection", () => {
+  let refresh;
+  const { controller: c } = fixture("customers", {
+    clearTimeout() {},
+    setTimeout(callback) {
+      refresh = callback;
+      return 1;
+    },
+  });
+  c.load_configured_filters = () => {};
+  c.refresh = (clearSelection) => assert.equal(clearSelection, false);
+  c.filters_changed();
+  assert.equal(typeof refresh, "function");
+  refresh();
+});
+
+test("filter refresh preserves quantities across tabs and restores checks when a demand reappears", async () => {
+  const { controller: c } = fixture();
+  for (const tab of ["customers", "depots", "suppliers"])
+    c.planning_state(tab).allocations.set(`${tab}-item`, {
+      delivery_order: `${tab}-demand`,
+      allocated_quantity: 3,
+    });
+  c.refresh_transfers = async () => {};
+  c.refresh_suppliers = async () => {};
+  c.render_pagination = () => {};
+  let visible = false;
+  c.call = async (method, args) => {
+    if (method === "get_planning_demand") {
+      assert.deepEqual(Array.from(args.selected_delivery_order_names), [
+        "customers-demand",
+      ]);
+      return {
+        orders: visible ? [{ name: "customers-demand" }] : [],
+        has_more: false,
+      };
+    }
+    return [
+      {
+        name: "customers-demand",
+        items: [{ name: "customers-item", available_quantity: 10 }],
+      },
+    ];
+  };
+  await c.refresh(false, false);
+  assert.equal(c.orders.length, 0);
+  for (const tab of ["customers", "depots", "suppliers"])
+    assert.equal(
+      c.planning_state(tab).allocations.get(`${tab}-item`).allocated_quantity,
+      3
+    );
+  visible = true;
+  await c.refresh(false, false);
+  assert.equal(c.order_selection_state("customers-demand").checked, true);
+  assert.equal(c.allocations.get("customers-item").allocated_quantity, 3);
+});
+
+test("changing company clears selections from every planning tab", async () => {
+  const { controller: c } = fixture();
+  c.planning_company = "Previous Company";
+  c.orders = [{ name: "old-demand" }];
+  c.planning_state().next_start = 30;
+  for (const tab of ["customers", "depots", "suppliers"])
+    c.planning_state(tab).allocations.set("old-item", {
+      delivery_order: "old-demand",
+      allocated_quantity: 3,
+    });
+  c.refresh_transfers = async () => {};
+  c.refresh_suppliers = async () => {};
+  c.render_pagination = () => {};
+  c.call = async (method, args) => {
+    assert.equal(args.selected_delivery_order_names.length, 0);
+    assert.equal(args.start, 0);
+    return { orders: [], has_more: false };
+  };
+  await c.refresh(false, false, true);
+  for (const tab of ["customers", "depots", "suppliers"])
+    assert.equal(c.planning_state(tab).allocations.size, 0);
+  assert.equal(c.planning_company, "Company");
+  assert.equal(c.orders.length, 0);
+});
+
+for (const tab of ["depots", "suppliers"]) {
+  test(`${tab} retain selected items hidden by a filter within the same demand`, () => {
+    const { controller: c } = fixture(tab);
+    const first = {
+      transport_demand: "A",
+      transport_demand_item: "A-first",
+      available_quantity: 8,
+    };
+    const second = { ...first, transport_demand_item: "A-second" };
+    c.set_movement_items(tab, [first, second]);
+    c.allocations.set("A-first", {
+      delivery_order: "A",
+      allocated_quantity: 3,
+    });
+    c.allocations.set("A-second", {
+      delivery_order: "A",
+      allocated_quantity: 4,
+    });
+    c.set_movement_items(tab, [{ ...first, available_quantity: 2 }]);
+    assert.equal(c.allocations.get("A-first").allocated_quantity, 2);
+    assert.equal(c.allocations.get("A-second").allocated_quantity, 4);
+    c.set_movement_items(tab, [first, second]);
+    assert.equal(c.order_selection_state("A").checked, true);
+  });
+}

@@ -462,7 +462,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		this.load_configured_filters();
 		this.clear_suggestions();
 		clearTimeout(this.filter_timer);
-		this.filter_timer = setTimeout(() => this.refresh(true), 300);
+		this.filter_timer = setTimeout(() => this.refresh(false), 300);
 	}
 
 	get_filter_values() {
@@ -514,6 +514,14 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		this.close_grouping_popover();
 		const filters = this.get_filter_values();
 		if (!filters.company) return;
+		// Filters change the visible results, not the user's working selection.
+		// A different company is a new planning context and must never reuse it.
+		const company_changed = Boolean(
+			this.planning_company && this.planning_company !== filters.company
+		);
+		clear_selection ||= company_changed;
+		if (company_changed) append = false;
+		this.planning_company = filters.company;
 		const request_id = append ? this.refresh_request_id : ++this.refresh_request_id;
 		if (!append) {
 			for (const tab of ["customers", "depots", "suppliers"]) {
@@ -753,12 +761,8 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 					row.available_quantity
 				);
 		}
-		const visible_names = new Set(state.orders.map((order) => order.name));
-		const visible_items = new Set(items.map((row) => row.transport_demand_item));
-		for (const [key, selection] of state.allocations) {
-			if (visible_names.has(selection.delivery_order) && !visible_items.has(key))
-				state.allocations.delete(key);
-		}
+		// Missing rows may simply be outside the current filters or batch.
+		// Keep their selections; plan evaluation revalidates all selected quantities.
 		if (this.active_planning_tab === tab) {
 			this.render_demand(
 				append
