@@ -161,7 +161,7 @@ def source_context(demand):
 		frappe.throw(_("Select an open submitted supplier pickup demand."))
 	order = frappe.get_doc("Purchase Order", demand.source_document, for_update=True)
 	order.check_permission("read")
-	require_source_enabled(order)
+	require_source_enabled(order, existing=True)
 	workflow = get_delivery_method_workflow(order.vuna_delivery_method)
 	if workflow.disabled or not workflow.requires_transport_planning:
 		frappe.throw(

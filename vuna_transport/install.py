@@ -31,6 +31,9 @@ def after_install():
 	ensure_transport_uoms()
 	normalize_transport_cost_natures()
 	ensure_transport_demand_sources()
+	from vuna_transport.services.shared.company_transport_service import migrate_company_settings
+
+	migrate_company_settings()
 	ensure_dispatch_scan_roles()
 	ensure_delivery_methods()
 	initialize_driver_stock_policy()

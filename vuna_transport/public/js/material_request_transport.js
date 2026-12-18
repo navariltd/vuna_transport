@@ -18,6 +18,7 @@ frappe.ui.form.on("Material Request", {
 		const policy = await frappe.call({
 			method: "vuna_transport.services.demand.source_policy_service.get_transport_source_policy",
 			args: {
+				company: frm.doc.company,
 				source_type: "Material Request",
 				delivery_method: frm.doc.vuna_delivery_method,
 			},

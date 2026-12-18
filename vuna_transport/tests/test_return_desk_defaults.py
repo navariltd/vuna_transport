@@ -22,7 +22,7 @@ class TestReturnWarehouseDefaults(unittest.TestCase):
 
 	def test_default_requires_same_company_and_an_active_receiving_warehouse(self):
 		with patch.object(defaults, "frappe") as framework:
-			framework.db.get_single_value.return_value = "Returns"
+			framework.get_cached_value.return_value = "Returns"
 			for values, expected in (
 				(dict(company="Company", disabled=0, is_group=0, warehouse_type="Stores"), "Returns"),
 				(dict(company="Other", disabled=0, is_group=0, warehouse_type="Stores"), None),
@@ -37,8 +37,8 @@ class TestReturnWarehouseDefaults(unittest.TestCase):
 	def test_unconfigured_default_or_missing_company_is_optional(self):
 		with patch.object(defaults, "frappe") as framework:
 			self.assertIsNone(defaults.default_return_warehouse(None))
-			framework.db.get_single_value.assert_not_called()
-			framework.db.get_single_value.return_value = None
+			framework.get_cached_value.assert_not_called()
+			framework.get_cached_value.return_value = None
 			self.assertIsNone(defaults.default_return_warehouse("Company"))
 			framework.db.get_value.assert_not_called()
 

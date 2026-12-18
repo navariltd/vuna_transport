@@ -77,10 +77,6 @@ def create_delivery_orders_for_sales_order(sales_order):
 
 def sync_delivery_orders_for_sales_order(sales_order):
 	"""Refresh existing Delivery Orders after a submitted Sales Order changes."""
-	from vuna_transport.services.demand.source_policy_service import get_source_policy
-
-	if not get_source_policy("Sales Order").enabled:
-		return []
 	doc = _get_sales_order(sales_order)
 	_validate_sales_order(doc, check_generation_policy=False)
 	from vuna_transport.services.demand.sales_transport_demand_service import refresh_sales_demands
@@ -130,7 +126,7 @@ def get_delivery_order_generation_status(sales_order: str):
 		return {"can_generate": False, "reason": _("The Sales Order must be submitted first.")}
 	from vuna_transport.services.demand.source_policy_service import get_source_policy
 
-	policy = get_source_policy("Sales Order")
+	policy = get_source_policy("Sales Order", doc.company)
 	if not policy.enabled or (
 		policy.required_workflow_state and doc.get("workflow_state") != policy.required_workflow_state
 	):
@@ -297,7 +293,7 @@ def _validate_sales_order(sales_order, check_generation_policy=True):
 		)
 
 	settings = frappe.get_single("Transport Settings")
-	if not settings.enabled:
+	if check_generation_policy and not settings.enabled:
 		frappe.throw(_("Transport Management is disabled in Transport Settings."))
 	from vuna_transport.services.demand.source_policy_service import require_source_enabled
 
@@ -399,7 +395,7 @@ def _create_delivery_order(sales_order, group_key, group_items):
 	delivery_order = frappe.new_doc("Delivery Order")
 	delivery_order.update(build_sales_planning_snapshot(sales_order, group_key, group_items))
 	delivery_order.insert(ignore_permissions=True)
-	if _should_auto_submit_delivery_orders():
+	if _should_auto_submit_delivery_orders(sales_order.company):
 		delivery_order.flags.ignore_permissions = True
 		delivery_order.submit()
 	return delivery_order.name
@@ -487,10 +483,10 @@ def build_sales_planning_snapshot(sales_order, group_key, group_items):
 	return delivery_order
 
 
-def _should_auto_submit_delivery_orders():
+def _should_auto_submit_delivery_orders(company=None):
 	from vuna_transport.services.demand.source_policy_service import get_source_policy
 
-	return bool(get_source_policy("Sales Order").auto_submit_delivery_orders)
+	return bool(get_source_policy("Sales Order", company).auto_submit_delivery_orders)
 
 
 def _get_group_transport_requirements(group_items, handling_profile=None, company=None):
