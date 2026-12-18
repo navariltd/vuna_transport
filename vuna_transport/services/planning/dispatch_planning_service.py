@@ -603,6 +603,7 @@ def _delivery_order_fields():
 		"company",
 		"customer",
 		"customer_name",
+		"sales_order",
 		"source_warehouse",
 		"required_delivery_date",
 		"transport_zone",
@@ -816,6 +817,8 @@ def _format_demand_row(order, metrics):
 	metrics = metrics or {}
 	return {
 		"name": order.name,
+		"source_document_type": "Sales Order" if getattr(order, "sales_order", None) else None,
+		"source_document": getattr(order, "sales_order", None),
 		"customer": order.customer,
 		"customer_name": order.customer_name,
 		"source_warehouse": order.source_warehouse,

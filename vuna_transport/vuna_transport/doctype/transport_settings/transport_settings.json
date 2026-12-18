@@ -87,6 +87,8 @@
   },
   {
    "fieldname": "default_transit_warehouse",
+   "hidden": 1,
+   "read_only": 1,
    "fieldtype": "Link",
    "label": "Default Transit Warehouse",
    "options": "Warehouse",
@@ -99,6 +101,8 @@
   },
   {
    "fieldname": "default_return_warehouse",
+   "hidden": 1,
+   "read_only": 1,
    "fieldtype": "Link",
    "label": "Default Return Warehouse",
    "options": "Warehouse",
@@ -284,10 +288,12 @@
   },
   {
    "fieldname": "demand_sources",
+   "hidden": 1,
+   "read_only": 1,
    "fieldtype": "Table",
    "label": "Transport Demand Sources",
    "options": "Transport Demand Source",
-   "reqd": 1
+   "reqd": 0
   },
   {
    "fieldname": "general_tab",
@@ -332,7 +338,8 @@
    "default": "1",
    "fieldname": "enabled",
    "fieldtype": "Check",
-   "label": "Enabled"
+   "label": "Enable Site Transport Services",
+   "description": "Site-wide switch. Configure each company's transport participation, warehouse defaults, demand generation and direct dispatch on Company."
   },
   {
    "default": "1",
@@ -465,6 +472,8 @@
   },
   {
    "fieldname": "allow_dispatch_without_loading_scan",
+   "hidden": 1,
+   "read_only": 1,
    "fieldtype": "Check",
    "label": "Allow Dispatch Without Loading Scan",
    "default": "0",
@@ -486,6 +495,7 @@
   },
   {
    "fieldname": "section_break_hbkq",
+   "hidden": 1,
    "fieldtype": "Section Break"
   },
   {
@@ -501,7 +511,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-11 13:01:11.769075",
+ "modified": "2026-12-18 11:28:38.000000",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Transport Settings",

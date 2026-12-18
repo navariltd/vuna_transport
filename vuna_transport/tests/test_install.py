@@ -32,6 +32,7 @@ class TestTransportSettingsBootstrap(unittest.TestCase):
 			saved.append(copy.deepcopy(settings.as_dict()))
 
 		with (
+			patch("vuna_transport.services.shared.company_transport_service.migrate_company_settings"),
 			patch.object(install, "ensure_item_transport_requirement"),
 			patch.object(install, "ensure_transport_uoms"),
 			patch.object(install, "normalize_transport_cost_natures"),
@@ -89,9 +90,8 @@ class TestTransportSettingsBootstrap(unittest.TestCase):
 				self.assertEqual(settings.demand_sources[0].auto_submit_delivery_orders, 1)
 				self.assertEqual(settings.demand_sources[1].creation_mode, "Manual")
 
-	def test_ordinary_settings_validation_still_rejects_empty_sources(self):
-		with self.assertRaises(frappe.ValidationError):
-			self.settings().validate()
+	def test_site_settings_no_longer_require_retired_company_sources(self):
+		self.settings().validate()
 
 	def test_upgrade_patch_uses_the_same_initializer(self):
 		with patch.object(migrate_transport_demand_sources, "ensure_transport_demand_sources") as initialize:

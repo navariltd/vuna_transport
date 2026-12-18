@@ -144,6 +144,9 @@ after_install = "vuna_transport.install.after_install"
 # Hook on document methods and events
 
 doc_events = {
+	"Company": {
+		"validate": "vuna_transport.services.shared.company_transport_service.validate_company",
+	},
 	"Warehouse": {
 		"validate": "vuna_transport.services.shared.master_lifecycle_service.guard_warehouse_change",
 		"on_trash": "vuna_transport.services.shared.master_lifecycle_service.guard_warehouse_removal",
@@ -407,6 +410,7 @@ doc_events = {
 			"vuna_transport.services.execution.lineage_service.prepare_delivery_trip_cancellation",
 		],
 		"validate": [
+			"vuna_transport.services.shared.company_transport_service.validate_work_company",
 			"vuna_transport.services.execution.transport_handover_service.validate_trip_custody",
 			"vuna_transport.services.fleet.crew_service.validate_trip_crew",
 			"vuna_transport.services.execution.lineage_service.validate_delivery_trip",
@@ -507,17 +511,20 @@ doc_events = {
 		"on_update": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
 	},
 	"Vehicle Allocation": {
+		"validate": "vuna_transport.services.shared.company_transport_service.validate_work_company",
 		"on_update": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
 		"on_submit": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
 		"on_cancel": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
 	},
 	"Transport Load": {
+		"validate": "vuna_transport.services.shared.company_transport_service.validate_work_company",
 		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"after_delete": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"before_cancel": "vuna_transport.services.execution.trip_task_service.guard_task_source_cancellation",
 		"on_update": "vuna_transport.services.fleet.fleet_service.sync_related_vehicle_snapshots",
 	},
 	"Transport Demand": {
+		"validate": "vuna_transport.services.shared.company_transport_service.validate_work_company",
 		"on_change": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"after_delete": "vuna_transport.services.planning.source_transport_progress_service.sync_document",
 		"before_cancel": "vuna_transport.services.execution.trip_task_service.guard_task_source_cancellation",
@@ -569,6 +576,7 @@ doc_events = {
 }
 
 doctype_js = {
+	"Company": "public/js/company_transport.js",
 	"Purchase Receipt": "public/js/supplier_vehicle_purchase_receipt.js",
 	"Purchase Order": "public/js/purchase_order_transport.js",
 	"Stock Entry": "public/js/return_pickup_stock_entry.js",
@@ -606,6 +614,7 @@ fixtures = [
 ]
 
 after_migrate = [
+	"vuna_transport.services.shared.company_transport_service.ensure_company_fields",
 	"vuna_transport.install.ensure_other_source_transport_progress",
 	"vuna_transport.install.ensure_sales_order_transport_progress",
 	"vuna_transport.install.ensure_inspection_transfer_fields",

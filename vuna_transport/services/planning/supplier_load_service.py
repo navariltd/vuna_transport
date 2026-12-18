@@ -161,7 +161,7 @@ def source_context(demand):
 		frappe.throw(_("Select an open submitted supplier pickup demand."))
 	order = frappe.get_doc("Purchase Order", demand.source_document, for_update=True)
 	order.check_permission("read")
-	require_source_enabled(order)
+	require_source_enabled(order, existing=True)
 	workflow = get_delivery_method_workflow(order.vuna_delivery_method)
 	if workflow.disabled or not workflow.requires_transport_planning:
 		frappe.throw(
@@ -271,9 +271,27 @@ def validate_supplier_allocations(load):
 		)
 		!= 1
 	):
+		from vuna_transport.services.planning.planning_error_messages import (
+			document_context,
+			planning_message,
+		)
+
 		frappe.throw(
-			_(
-				"Supplier loads must share a company, supplier, pickup address and Delivery Method. Use separate loads on the same allocation for different pickups."
+			planning_message(
+				_("Supplier loads must share a company, supplier, pickup address and Delivery Method."),
+				[
+					_("{0} — company: {1}; supplier: {2}; pickup address: {3}; Delivery Method: {4}.").format(
+						document_context(d),
+						d.company,
+						contexts[d.name].supplier,
+						d.source_address or _("Not set"),
+						contexts[d.name].vuna_delivery_method or _("Not set"),
+					)
+					for d in demands.values()
+				],
+				_(
+					"Use separate loads on the same Vehicle Allocation for different pickups, or correct the affected Purchase Orders and refresh planning."
+				),
 			)
 		)
 	first = next(iter(demands.values()))
@@ -305,9 +323,28 @@ def validate_supplier_allocations(load):
 			)
 			> 0
 		):
+			from vuna_transport.services.planning.planning_error_messages import (
+				document_context,
+				planning_message,
+			)
+
 			frappe.throw(
-				_(
-					"Supplier load quantities must be positive, unique and within the unallocated Purchase Order balance."
+				planning_message(
+					_(
+						"Supplier load quantities must be positive, unique and within the unallocated Purchase Order balance."
+					),
+					[
+						document_context(demand),
+						_("Demand item {0}: selected {1}; available {2} {3}.").format(
+							row.transport_demand_item,
+							qty,
+							available["available_quantity"] if available else 0,
+							item.transaction_uom if item else _("Unknown UOM"),
+						),
+					],
+					_(
+						"Select the item once and reduce its quantity to the current available balance. Refresh planning if the Purchase Order or another load has changed."
+					),
 				)
 			)
 		stock_qty = flt(qty * flt(item.conversion_factor), row.precision("allocated_stock_qty"))

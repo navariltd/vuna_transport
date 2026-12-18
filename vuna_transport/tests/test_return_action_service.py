@@ -74,7 +74,7 @@ class TestReturnActions(unittest.TestCase):
 		self.workflow = self.enterContext(
 			patch(
 				"vuna_transport.services.demand.source_policy_service.get_source_policy",
-				return_value=frappe._dict(required_workflow_state=None),
+				return_value=frappe._dict(required_workflow_state=None, enabled=True, company_enabled=True),
 			)
 		)
 
@@ -110,6 +110,18 @@ class TestReturnActions(unittest.TestCase):
 
 	def context(self):
 		return service.get_return_action_context(self.request)
+
+	def test_company_opt_out_hides_new_pickup_and_planning_but_keeps_existing_collection(self):
+		self.workflow.return_value.company_enabled = False
+		context = self.context()
+		self.assertFalse(context["actions"]["pickup"]["allowed"])
+		self.assertFalse(context["actions"]["plan"]["allowed"])
+		self.setup_collection()
+		self.assertTrue(self.context()["actions"]["collect"]["allowed"])
+
+	def test_disabled_return_source_does_not_offer_planning_even_with_an_eligible_method(self):
+		self.workflow.return_value.enabled = False
+		self.assertFalse(self.context()["actions"]["plan"]["allowed"])
 
 	def collection_task(self, name="TASK-1", **values):
 		fields = dict(

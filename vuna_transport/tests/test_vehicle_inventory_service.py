@@ -207,6 +207,7 @@ class TestVehicleWarehouseMapping(TestCase):
 class TestDefaultVehicleWarehouse(TestCase):
 	def setUp(self):
 		self.framework = self.enterContext(patch.object(service, "frappe"))
+		self.framework.get_cached_value.return_value = "GIT"
 		self.framework.db.get_single_value.return_value = "GIT"
 		self.framework.get_all.return_value = []
 		self.framework.db.exists.return_value = False

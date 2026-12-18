@@ -52,3 +52,22 @@ class TestPlanningContinuation(unittest.TestCase):
 		result = service.get_planning_demand("Company", start=0, page_length=2)
 		self.assertFalse(result["has_more"])
 		self.assertEqual(result["next_start"], 0)
+
+
+class TestPlanningSourceReferences(unittest.TestCase):
+	def test_customer_summary_includes_the_sales_order_reference(self):
+		self.assertIn("sales_order", service._delivery_order_fields())
+		row = service._format_demand_row(frappe._dict(name="TD-1", sales_order="SO-1"), {})
+		self.assertEqual(row["source_document_type"], "Sales Order")
+		self.assertEqual(row["source_document"], "SO-1")
+
+	def test_movement_context_preserves_the_actual_initiating_document(self):
+		from vuna_transport.services.planning.transport_load_service import planning_demand_context
+
+		for kind in ("Material Request", "Return Request", "Purchase Order"):
+			with self.subTest(kind=kind):
+				context = planning_demand_context(
+					frappe._dict(source_document_type=kind, source_document="SOURCE-1")
+				)
+				self.assertEqual(context["source_document_type"], kind)
+				self.assertEqual(context["source_document"], "SOURCE-1")

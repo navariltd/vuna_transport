@@ -9,7 +9,7 @@ from vuna_transport.services.demand.source_policy_service import (
 	get_source_policy,
 	require_source_enabled,
 )
-from vuna_transport.vuna_transport.doctype.transport_settings.transport_settings import TransportSettings
+from vuna_transport.services.shared.company_transport_service import validate_sources
 
 
 class TestSourcePolicy(unittest.TestCase):
@@ -179,9 +179,8 @@ class TestSourcePolicy(unittest.TestCase):
 				frappe._dict(source_document_type="Material Request", creation_mode="Manual"),
 			],
 		):
-			settings = frappe._dict(load_suggestion_option_count=3, demand_sources=rows)
 			with self.assertRaises(ValueError):
-				TransportSettings.validate(settings)
+				validate_sources(rows)
 			throw.assert_called_with("Transport Demand Sources must be supported and unique.")
 
 	def test_required_approval_state_is_enforced(self):

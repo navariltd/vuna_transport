@@ -257,7 +257,7 @@ def build_snapshot(source, graph):
 			or row.vuna_dispatch_status in ("Loaded", "Dispatched")
 		)
 	}
-	policy = get_source_policy("Sales Order")
+	policy = get_source_policy("Sales Order", source.company)
 	method = (
 		frappe.db.get_value(
 			"Delivery Method",

@@ -28,6 +28,11 @@ class TestMasterLifecycle(TestCase):
 		self.framework.throw.side_effect = fail
 		self.framework.db.get_single_value.return_value = None
 		self.framework.get_all.return_value = []
+		# These legacy cases cover upgrades before Company custom fields exist.
+		self.framework.get_meta.side_effect = lambda kind: MagicMock(
+			has_field=MagicMock(return_value=kind != "Company"),
+			get_field=MagicMock(return_value=frappe._dict(label="Default Transit Warehouse")),
+		)
 		self.framework.get_meta.return_value.get_field.return_value.label = "Default Transit Warehouse"
 		self.framework.qb.DocType.side_effect = frappe.qb.DocType
 		self.query = Query()

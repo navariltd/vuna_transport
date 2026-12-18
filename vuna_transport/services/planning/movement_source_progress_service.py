@@ -141,7 +141,7 @@ def _rows(source, data):
 	method = (
 		frappe.db.get_value("Delivery Method", method_name, "transport_arranged_by") if method_name else None
 	)
-	enabled = get_source_policy(source.doctype).enabled and method == "Company"
+	enabled = get_source_policy(source.doctype, source.company).enabled and method == "Company"
 	if source.doctype == "Material Request" and source.material_request_type != "Material Transfer":
 		enabled = False
 	result = {}

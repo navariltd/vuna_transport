@@ -154,9 +154,23 @@ def validate_demand_allocations(load):
 		if demand.company != load.company:
 			frappe.throw(_("Transport Load demands must belong to the load's company."))
 		if not demand_origin_matches_load(demand, load):
+			from vuna_transport.services.planning.planning_error_messages import (
+				document_context,
+				planning_message,
+			)
+
 			frappe.throw(
-				_("The loading warehouse must match the demand's pickup custody warehouse {0}.").format(
-					demand.source_warehouse
+				planning_message(
+					_("The loading warehouse does not match the demand's pickup custody warehouse."),
+					[
+						document_context(demand),
+						_("Selected warehouse: {0}. Required pickup warehouse: {1}.").format(
+							load.source_warehouse or _("Not set"), demand.source_warehouse
+						),
+					],
+					_(
+						"Select the required pickup warehouse, or put demands collected from other warehouses in separate loads."
+					),
 				)
 			)
 		if load.source_warehouse and load.source_warehouse == demand.destination_warehouse:
@@ -203,9 +217,25 @@ def validate_demand_allocations(load):
 			or stock_quantity <= 0
 			or flt(stock_quantity - available, row.precision("allocated_stock_qty")) > 0
 		):
+			from vuna_transport.services.planning.planning_error_messages import (
+				document_context,
+				planning_message,
+			)
+
 			frappe.throw(
-				_("Demand item {0} is duplicated or exceeds its available quantity {1} {2}.").format(
-					item.item_code, available / factor, item.transaction_uom
+				planning_message(
+					_("Demand item {0} is duplicated, invalid or exceeds its available quantity.").format(
+						item.item_code
+					),
+					[
+						document_context(demand),
+						_("Item row {0}: selected {1} {2}; available {3} {2}.").format(
+							item.name, quantity, item.transaction_uom, available / factor
+						),
+					],
+					_(
+						"Select the item once and enter a positive quantity no greater than the available amount. Refresh planning to check current balances."
+					),
 				)
 			)
 		seen.add(item.name)
@@ -292,6 +322,8 @@ def planning_demand_context(demand):
 		**{
 			field: demand.get(field)
 			for field in (
+				"source_document_type",
+				"source_document",
 				"delivery_method",
 				"transport_zone",
 				"delivery_group",

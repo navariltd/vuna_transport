@@ -30,7 +30,7 @@ def ensure_vehicle_inventory():
 					"options": "Warehouse",
 					"label": "Transit Warehouse",
 					"insert_after": "vuna_transport_cost_structure",
-					"description": "Overrides the default Transit Warehouse in Transport Settings; stock remains separated by vehicle.",
+					"description": "Overrides the company's default Transit Warehouse; stock remains separated by vehicle.",
 					"depends_on": "eval:doc.vuna_transport_enabled",
 					"module": "Vuna Transport",
 					"search_index": 1,
@@ -58,6 +58,15 @@ def ensure_vehicle_inventory():
 
 
 def default_transit_warehouse(company=None):
+	from vuna_transport.services.shared.company_transport_service import TRANSIT
+
+	if frappe.get_meta("Company").has_field(TRANSIT):
+		if not company:
+			return None
+		warehouse = frappe.get_cached_value("Company", company, TRANSIT)
+		if warehouse and frappe.db.get_value("Warehouse", warehouse, "company") == company:
+			return warehouse
+		return None
 	if not frappe.get_meta("Transport Settings").has_field(DEFAULT_FIELD):
 		return None
 	warehouse = frappe.db.get_single_value("Transport Settings", DEFAULT_FIELD, cache=False)
@@ -105,7 +114,7 @@ def mapped_warehouse(vehicle):
 def dimensioned_warehouse(warehouse):
 	if not warehouse or not frappe.get_meta("Vehicle").has_field(WAREHOUSE_FIELD):
 		return False
-	if default_transit_warehouse() == warehouse:
+	if default_transit_warehouse(frappe.db.get_value("Warehouse", warehouse, "company")) == warehouse:
 		return True
 	if frappe.db.exists("Vehicle", {WAREHOUSE_FIELD: warehouse}):
 		return True
@@ -117,11 +126,11 @@ def dimensioned_warehouse(warehouse):
 	)
 
 
-def validate_default_warehouse(settings):
+def validate_default_warehouse(settings, fieldname=DEFAULT_FIELD):
 	previous_getter = getattr(settings, "get_doc_before_save", None)
 	previous = previous_getter() if callable(previous_getter) else None
-	old = (previous.get(DEFAULT_FIELD) if previous else default_transit_warehouse()) or None
-	warehouse = settings.get(DEFAULT_FIELD) or None
+	old = (previous.get(fieldname) if previous else None) or None
+	warehouse = settings.get(fieldname) or None
 	if old == warehouse:
 		return  # Unrelated settings edits must not revalidate or move vehicle stock.
 	if warehouse:

@@ -48,7 +48,7 @@ def _get_shipment_diversion_context(
 				"Shipment diversion starts from a customer delivery rejection linked to its POD and Delivery Note."
 			)
 		)
-	approval = get_source_policy("Return Request").get("required_workflow_state")
+	approval = get_source_policy("Return Request", request.company).get("required_workflow_state")
 	if approval and request.get("workflow_state") != approval:
 		frappe.throw(_("The Return Request has not reached its configured approval state."))
 
