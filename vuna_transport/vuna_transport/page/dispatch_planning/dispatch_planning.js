@@ -1,6 +1,9 @@
 frappe.provide("vuna_transport.DispatchPlanning");
 
 frappe.pages["dispatch-planning"].on_page_load = function (wrapper) {
+	$(wrapper).on("hide.dp-workspace", () => {
+		document.body.classList.remove("dispatch-planning-active");
+	});
 	$(wrapper).addClass("dispatch-planning-page");
 	$(wrapper)
 		.closest(".page-container")
@@ -26,6 +29,7 @@ frappe.pages["dispatch-planning"].on_page_load = function (wrapper) {
 };
 
 frappe.pages["dispatch-planning"].on_page_show = function (wrapper) {
+	document.body.classList.add("dispatch-planning-active");
 	if (frappe.dispatch_planning_controller) {
 		frappe.dispatch_planning_controller.refresh();
 	} else if (!frappe.dispatch_planning_vue_loading) {
