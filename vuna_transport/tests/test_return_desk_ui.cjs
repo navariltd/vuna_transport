@@ -18,9 +18,11 @@ function fixture() {
         },
       },
       db: {
-        get_single_value: async () => "Returns",
-        get_value: async () => ({
+        get_value: async (doctype) => ({
           message: {
+            ...(doctype === "Company"
+              ? { vuna_default_return_warehouse: "Returns" }
+              : {}),
             company: "Company",
             disabled: 0,
             is_group: 0,

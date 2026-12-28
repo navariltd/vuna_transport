@@ -208,6 +208,61 @@ class TestCustomerDemandLoad(unittest.TestCase):
 				with self.assertRaises(frappe.ValidationError):
 					planning.validate_customer_allocations(self.load)
 
+	def test_excess_quantity_error_identifies_demand_source_item_and_uom(self):
+		self.load.delivery_orders[0].allocated_quantity = 3
+		with self.assertRaises(frappe.ValidationError) as caught:
+			planning.validate_customer_allocations(self.load)
+		message = str(caught.exception)
+		for detail in (
+			"TD-1",
+			"SO-1",
+			"MILK",
+			"td-item",
+			"3.0 Carton",
+			"2 Carton",
+			"Enter a positive quantity",
+		):
+			self.assertIn(detail, message)
+
+	def assert_conflict(self, field, first_value, second_value, label):
+		self.demand.set(field, first_value)
+		second = frappe.get_doc(self.demand.as_dict())
+		second.name, second.source_document, second.sales_order = "TD-2", "SO-2", "SO-2"
+		second.set(field, second_value)
+		self.load.append(
+			"delivery_orders",
+			{"transport_demand": "TD-2", "transport_demand_item": "td-item-2", "allocated_quantity": 1},
+		)
+		with patch.object(
+			planning,
+			"_read_demand",
+			side_effect=lambda name, **kwargs: self.demand if name == "TD-1" else second,
+		):
+			with self.assertRaises(frappe.ValidationError) as caught:
+				planning.validate_customer_allocations(self.load)
+		message = str(caught.exception)
+		for detail in (
+			label,
+			"TD-1",
+			"TD-2",
+			"SO-1",
+			"SO-2",
+			first_value,
+			second_value,
+			"Bundle these demands separately",
+		):
+			self.assertIn(detail, message)
+
+	def test_zone_conflict_lists_each_demand_and_its_actual_zone(self):
+		self.assert_conflict(
+			"transport_zone", "Eastern Region", "Nairobi Region", "different transport zones"
+		)
+
+	def test_method_conflict_is_not_misreported_as_a_zone_conflict(self):
+		self.assert_conflict(
+			"delivery_method", "Company Delivery", "Special Delivery", "different Delivery Methods"
+		)
+
 	def test_wrong_parent_or_duplicate_item_is_rejected(self):
 		self.load.delivery_orders[0].transport_demand_item = "other-item"
 		with self.assertRaises(frappe.ValidationError):

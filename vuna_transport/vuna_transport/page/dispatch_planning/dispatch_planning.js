@@ -1,6 +1,9 @@
 frappe.provide("vuna_transport.DispatchPlanning");
 
 frappe.pages["dispatch-planning"].on_page_load = function (wrapper) {
+	$(wrapper).on("hide.dp-workspace", () => {
+		document.body.classList.remove("dispatch-planning-active");
+	});
 	$(wrapper).addClass("dispatch-planning-page");
 	$(wrapper)
 		.closest(".page-container")
@@ -26,6 +29,7 @@ frappe.pages["dispatch-planning"].on_page_load = function (wrapper) {
 };
 
 frappe.pages["dispatch-planning"].on_page_show = function (wrapper) {
+	document.body.classList.add("dispatch-planning-active");
 	if (frappe.dispatch_planning_controller) {
 		frappe.dispatch_planning_controller.refresh();
 	} else if (!frappe.dispatch_planning_vue_loading) {
@@ -462,7 +466,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		this.load_configured_filters();
 		this.clear_suggestions();
 		clearTimeout(this.filter_timer);
-		this.filter_timer = setTimeout(() => this.refresh(true), 300);
+		this.filter_timer = setTimeout(() => this.refresh(false), 300);
 	}
 
 	get_filter_values() {
@@ -514,6 +518,14 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		this.close_grouping_popover();
 		const filters = this.get_filter_values();
 		if (!filters.company) return;
+		// Filters change the visible results, not the user's working selection.
+		// A different company is a new planning context and must never reuse it.
+		const company_changed = Boolean(
+			this.planning_company && this.planning_company !== filters.company
+		);
+		clear_selection ||= company_changed;
+		if (company_changed) append = false;
+		this.planning_company = filters.company;
 		const request_id = append ? this.refresh_request_id : ++this.refresh_request_id;
 		if (!append) {
 			for (const tab of ["customers", "depots", "suppliers"]) {
@@ -615,6 +627,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 			const filters = this.get_filter_values();
 			const response = await frappe.call({
 				method: "vuna_transport.services.planning.transport_load_service.get_transfer_planning_items",
+				silent: true,
 				args: {
 					company: filters.company,
 					source_warehouse: filters.source_warehouse,
@@ -670,6 +683,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 			const filters = this.get_filter_values();
 			const { message } = await frappe.call({
 				method: "vuna_transport.services.planning.supplier_load_service.get_planning_items",
+				silent: true,
 				args: {
 					company: filters.company,
 					date_from: filters.required_delivery_date_from,
@@ -753,12 +767,8 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 					row.available_quantity
 				);
 		}
-		const visible_names = new Set(state.orders.map((order) => order.name));
-		const visible_items = new Set(items.map((row) => row.transport_demand_item));
-		for (const [key, selection] of state.allocations) {
-			if (visible_names.has(selection.delivery_order) && !visible_items.has(key))
-				state.allocations.delete(key);
-		}
+		// Missing rows may simply be outside the current filters or batch.
+		// Keep their selections; plan evaluation revalidates all selected quantities.
 		if (this.active_planning_tab === tab) {
 			this.render_demand(
 				append
@@ -897,7 +907,9 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 						: __("Deliver to:")
 				}</span> ${this.escape(destination)}</span></div>
 				${this.render_grouping_details(order)}
-				<div class="dp-order-meta"><a class="dp-order-reference" href="/app/${frappe.router.slug(
+				<div class="dp-order-meta">${this.render_source_reference(
+					order
+				)}<a class="dp-order-reference" href="/app/${frappe.router.slug(
 					this.customer_context.doctype
 				)}/${encodeURIComponent(order.name)}">${this.escape(
 					order.name
@@ -973,7 +985,9 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				(issue) =>
 					`<li><a href="/app/transport-demand/${encodeURIComponent(
 						issue.name
-					)}">${this.escape(issue.name)}</a>: ${this.escape(issue.message)}</li>`
+					)}">${this.escape(issue.name)}</a>: ${this.escape(
+						this.error_text(issue.message)
+					)}</li>`
 			)
 			.join("")}</ul></details>`;
 	}
@@ -1162,8 +1176,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		const $row = $(event.currentTarget).closest(".dp-demand-row");
 		const name = $row.data("order");
 		if (event.currentTarget.checked) {
-			await this.ensure_details([name]);
-			if (this.planning_state() !== state) return;
+			if (!(await this.load_selection_details([name], state))) return;
 			for (const item of this.details[name]?.items || []) {
 				if (item.available_quantity > 0)
 					this.allocations.set(item.name, {
@@ -1189,8 +1202,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		const names = this.orders.map((order) => order.name);
 		if (!names.length) return;
 		if (event.currentTarget.checked) {
-			await this.ensure_details(names);
-			if (this.planning_state() !== state) return;
+			if (!(await this.load_selection_details(names, state))) return;
 			for (const name of names) {
 				for (const item of this.details[name]?.items || []) {
 					if (item.available_quantity > 0) {
@@ -1266,6 +1278,19 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		this.render_plan();
 		this.schedule_plan_evaluation();
 		this.update_select_all_state();
+	}
+
+	async load_selection_details(names, state) {
+		try {
+			await this.ensure_details(names, state);
+			return this.planning_state() === state;
+		} catch (error) {
+			if (this.planning_state() === state) {
+				this.render_demand();
+				this.show_plan_error(error);
+			}
+			return false;
+		}
 	}
 
 	async ensure_details(names, state = this.planning_state()) {
@@ -1360,6 +1385,15 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				}</span></div>`;
 			})
 			.join("")}</div>`;
+	}
+
+	render_source_reference(order) {
+		if (!order.source_document_type || !order.source_document) return "";
+		return `<a class="dp-order-reference dp-source-reference" href="/app/${encodeURIComponent(
+			frappe.router.slug(order.source_document_type)
+		)}/${encodeURIComponent(order.source_document)}" title="${this.escape(
+			__("{0}: {1}", [__(order.source_document_type), order.source_document])
+		)}">${this.escape(order.source_document)}</a>`;
 	}
 
 	render_stock(item) {
@@ -1546,12 +1580,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 					  )}</div>`
 			);
 		} catch (error) {
-			if (request_id === this.cost_request_id)
-				$target.html(
-					`<div class="text-muted small">${this.escape(
-						error.message || __("Cost Structure estimates unavailable.")
-					)}</div>`
-				);
+			if (request_id === this.cost_request_id) $target.html(this.error_message(error));
 		}
 	}
 
@@ -1674,7 +1703,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 			});
 			frappe.set_route("Form", "Transport Load", name);
 		} catch (error) {
-			frappe.msgprint(this.error_message(error));
+			this.show_plan_error(error);
 		}
 	}
 
@@ -1691,6 +1720,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		try {
 			const response = await frappe.call({
 				method: "vuna_transport.services.planning.load_suggestion_service.suggest_delivery_loads",
+				silent: true,
 				args: {
 					company: filters.company,
 					source_warehouse: filters.source_warehouse || null,
@@ -1835,19 +1865,26 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 
 	async use_suggestion(event) {
 		const suggestion = this.suggestions[cint($(event.currentTarget).data("index"))];
-		this.allocations.clear();
+		const state = this.planning_state();
+		const allocations = new Map();
 		for (const row of suggestion.allocations || [])
-			this.allocations.set(row[this.customer_context.item_field], {
+			allocations.set(row[this.customer_context.item_field], {
 				delivery_order: row[this.customer_context.order_field],
 				delivery_order_item: row[this.customer_context.item_field],
 				allocated_quantity: row.allocated_quantity,
 			});
+		if (
+			!(await this.load_selection_details(
+				[...new Set([...allocations.values()].map((row) => row.delivery_order))],
+				state
+			))
+		)
+			return;
+		state.allocations = allocations;
 		this.plan = null;
-		await this.ensure_details([
-			...new Set([...this.allocations.values()].map((row) => row.delivery_order)),
-		]);
 		this.render_demand();
 		await this.evaluate_plan();
+		if (this.planning_state() !== state) return;
 		this.$root.find(".dp-plan")[0].scrollIntoView({ behavior: "smooth", block: "start" });
 	}
 
@@ -1856,13 +1893,14 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		try {
 			const response = await frappe.call({
 				method: "vuna_transport.services.planning.load_suggestion_service.create_delivery_load_from_suggestion",
+				silent: true,
 				args: { suggestion },
 				freeze: true,
 				freeze_message: __("Revalidating and creating Transport Load..."),
 			});
 			frappe.set_route("Form", "Transport Load", response.message);
 		} catch (error) {
-			frappe.msgprint(this.error_message(error));
+			this.show_plan_error(error);
 		}
 	}
 
@@ -2024,6 +2062,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 			};
 		const response = await frappe.call({
 			method: `vuna_transport.services.planning.dispatch_planning_service.${method}`,
+			silent: true,
 			args,
 			freeze,
 			freeze_message: freeze ? __("Validating plan...") : undefined,
@@ -2036,10 +2075,111 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 			"Loading..."
 		)}</span></div>`;
 	}
+	error_text(value) {
+		const html = String(value ?? "").replace(/<br\s*\/?\s*>|<\/(?:p|div|li)>/gi, "\n");
+		return (
+			frappe.utils?.html2text ? frappe.utils.html2text(html) : html.replace(/<[^>]*>/g, "")
+		).trim();
+	}
+
+	planning_error(error) {
+		const parse = (value) => {
+			if (typeof value !== "string") return value;
+			try {
+				return JSON.parse(value);
+			} catch {
+				return null;
+			}
+		};
+		const data = error?.responseJSON || parse(error?.responseText) || error || {};
+		const status = error?.status;
+		const generic = {
+			title: __("Planning could not continue"),
+			messages: [
+				__(
+					"An unexpected error occurred. Retry, or ask your administrator to check the server error log if it continues."
+				),
+			],
+		};
+		if (status === 0 || error?.statusText === "timeout" || [502, 504].includes(status))
+			return {
+				title: __("Connection problem"),
+				messages: [
+					__(
+						"The server could not be reached or did not respond in time. Check your connection and try again."
+					),
+				],
+			};
+		if (status === 401 || data.exc_type === "AuthenticationError")
+			return {
+				title: __("Sign in required"),
+				messages: [
+					__("Your session has expired. Sign in again before continuing with planning."),
+				],
+			};
+		// Never turn unexpected server exceptions/tracebacks into user-facing details.
+		if (status >= 500) return generic;
+		const expected = [
+			"ValidationError",
+			"CustomerDemandGroupingChanged",
+			"PermissionError",
+			"MandatoryError",
+			"DoesNotExistError",
+			"LinkValidationError",
+			"FrappeTypeError",
+		];
+		if (data.exc_type && !expected.includes(data.exc_type)) return generic;
+		let messages = parse(data._server_messages) || data.messages || [];
+		if (!Array.isArray(messages)) messages = [messages];
+		const details = [];
+		let title = __("Planning needs attention");
+		for (let message of messages) {
+			if (typeof message === "string") message = parse(message) || { message };
+			if (!message || typeof message.message !== "string") continue;
+			const text = this.error_text(message.message);
+			if (text && !details.includes(text)) details.push(text);
+			if (
+				message.title &&
+				!["Message", "Error", __("Message"), __("Error")].includes(message.title)
+			)
+				title = this.error_text(message.title);
+		}
+		if (details.length) return { title, messages: details };
+		if (expected.includes(data.exc_type) && typeof data.message === "string")
+			return { title, messages: [this.error_text(data.message)] };
+		if (status === 403 || data.exc_type === "PermissionError")
+			return {
+				title: __("Access denied"),
+				messages: [
+					__(
+						"You do not have permission for this planning action or one of the selected documents. Ask your administrator to review your access."
+					),
+				],
+			};
+		return generic;
+	}
+
 	error_message(error) {
-		return `<div class="dp-empty text-danger">${this.escape(
-			error?.message || __("Unable to load planning data.")
-		)}</div>`;
+		const problem = this.planning_error(error);
+		return `<div class="alert alert-danger dp-planning-error" role="alert"><strong>${this.escape(
+			problem.title
+		)}</strong>${problem.messages
+			.map((message) => `<p class="dp-planning-error-detail">${this.escape(message)}</p>`)
+			.join("")}</div>`;
+	}
+
+	show_plan_error(error) {
+		clearTimeout(this.plan_evaluation_timer);
+		this.plan_evaluation_id += 1;
+		this.plan = null;
+		this.$root.find(".btn-create-load").prop("disabled", true);
+		this.$root
+			.find(".dp-plan-content")
+			.html(
+				`${this.error_message(error)}<p class="small text-muted">${__(
+					"Your selection is unchanged. If a connection failed while creating a load, check Transport Loads before retrying."
+				)}</p>`
+			);
 	}
 	number(value) {
 		return format_number(flt(value), null, 2);

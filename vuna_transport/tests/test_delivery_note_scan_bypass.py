@@ -23,7 +23,7 @@ class TestDirectDispatchScan(unittest.TestCase):
 			allowed_loaded_scan_roles=[frappe._dict(role="Loader")],
 			allowed_dispatched_scan_roles=[frappe._dict(role="Gate Officer")],
 		)
-		self.framework.db.get_single_value.return_value = 0
+		self.framework.get_cached_value.return_value = 0
 		self.framework.has_permission.return_value = True
 		self.enterContext(patch.object(service, "_", side_effect=lambda message: message))
 		self.permission = self.enterContext(patch.object(service, "require_document_permission"))
@@ -47,7 +47,7 @@ class TestDirectDispatchScan(unittest.TestCase):
 		self.framework.db.set_value.assert_not_called()
 
 	def test_direct_dispatch_records_real_previous_status_without_fake_loading(self):
-		self.framework.db.get_single_value.return_value = 1
+		self.framework.get_cached_value.return_value = 1
 		result = service.scan_delivery_note_qr("token", "Dispatched", remarks="Gate departure")
 		self.assertEqual(result["previous_status"], "Ready for Loading")
 		self.assertEqual(result["status"], "Dispatched")
@@ -69,12 +69,12 @@ class TestDirectDispatchScan(unittest.TestCase):
 
 	def test_missing_or_false_setting_does_not_enable_bypass(self):
 		for value in (None, 0, "0"):
-			self.framework.db.get_single_value.return_value = value
+			self.framework.get_cached_value.return_value = value
 			with self.subTest(value=value), self.assertRaises(ValueError):
 				service.scan_delivery_note_qr("token", "Dispatched")
 
 	def test_bypass_does_not_grant_dispatch_to_loading_only_role(self):
-		self.framework.db.get_single_value.return_value = 1
+		self.framework.get_cached_value.return_value = 1
 		self.framework.get_roles.return_value = ["Loader"]
 		with self.assertRaisesRegex(ValueError, "permission"):
 			service.scan_delivery_note_qr("token", "Dispatched")
@@ -82,12 +82,12 @@ class TestDirectDispatchScan(unittest.TestCase):
 		self.event.insert.assert_not_called()
 
 	def test_direct_dispatch_does_not_require_loading_role(self):
-		self.framework.db.get_single_value.return_value = 1
+		self.framework.get_cached_value.return_value = 1
 		self.assertEqual(service.get_available_scan_actions(), {"Loaded": False, "Dispatched": True})
 		service.scan_delivery_note_qr("token", "Dispatched")
 
 	def test_bypass_does_not_skip_submission_or_allow_sales_returns(self):
-		self.framework.db.get_single_value.return_value = 1
+		self.framework.get_cached_value.return_value = 1
 		for docstatus, is_return in ((0, 0), (2, 0), (1, 1)):
 			self.doc.docstatus, self.doc.is_return = docstatus, is_return
 			with self.subTest(docstatus=docstatus, is_return=is_return), self.assertRaises(ValueError):
@@ -95,7 +95,7 @@ class TestDirectDispatchScan(unittest.TestCase):
 		self.event.insert.assert_not_called()
 
 	def test_bypass_does_not_allow_duplicate_dispatch_or_other_statuses(self):
-		self.framework.db.get_single_value.return_value = 1
+		self.framework.get_cached_value.return_value = 1
 		for status in ("Dispatched", "Cancelled", "Completed"):
 			self.doc.vuna_dispatch_status = status
 			with self.subTest(status=status), self.assertRaises(ValueError):
@@ -103,7 +103,7 @@ class TestDirectDispatchScan(unittest.TestCase):
 		self.event.insert.assert_not_called()
 
 	def test_bypass_keeps_audit_event_permission_requirement(self):
-		self.framework.db.get_single_value.return_value = 1
+		self.framework.get_cached_value.return_value = 1
 		self.framework.has_permission.return_value = False
 		with self.assertRaisesRegex(ValueError, "record Delivery Note scans"):
 			service.scan_delivery_note_qr("token", "Dispatched")
@@ -111,7 +111,7 @@ class TestDirectDispatchScan(unittest.TestCase):
 
 	def test_loading_action_is_unchanged(self):
 		self.framework.get_roles.return_value = ["Loader"]
-		self.framework.db.get_single_value.return_value = 1
+		self.framework.get_cached_value.return_value = 1
 		result = service.scan_delivery_note_qr("token", "Loaded")
 		self.assertEqual((result["previous_status"], result["status"]), ("Ready for Loading", "Loaded"))
 

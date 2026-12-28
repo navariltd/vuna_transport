@@ -38,7 +38,7 @@ class TestDirectReturnPickup(unittest.TestCase):
 		self.policy = self.enterContext(
 			patch(
 				"vuna_transport.services.demand.source_policy_service.get_source_policy",
-				return_value=frappe._dict(required_workflow_state=None),
+				return_value=frappe._dict(required_workflow_state=None, company_enabled=True),
 			)
 		)
 		self.framework.get_roles.return_value = ["Transport Dispatcher"]

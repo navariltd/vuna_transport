@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import frappe
 
-from vuna_transport import install
+from vuna_transport import hooks, install
 from vuna_transport.patches import migrate_transport_demand_sources
 
 
@@ -32,6 +32,13 @@ class TestTransportSettingsBootstrap(unittest.TestCase):
 			saved.append(copy.deepcopy(settings.as_dict()))
 
 		with (
+			patch(
+				"vuna_transport.services.planning.source_transport_progress_service.backfill_progress"
+			) as sales_progress,
+			patch(
+				"vuna_transport.services.planning.source_transport_progress_service.backfill_other_sources"
+			) as other_progress,
+			patch("vuna_transport.services.shared.company_transport_service.migrate_company_settings"),
 			patch.object(install, "ensure_item_transport_requirement"),
 			patch.object(install, "ensure_transport_uoms"),
 			patch.object(install, "normalize_transport_cost_natures"),
@@ -43,6 +50,8 @@ class TestTransportSettingsBootstrap(unittest.TestCase):
 			patch.object(settings, "save", side_effect=validate_save),
 		):
 			install.after_install()
+		sales_progress.assert_not_called()
+		other_progress.assert_not_called()
 		self.assertEqual(len(saved), 2)
 		self.assertTrue(all(snapshot["demand_sources"] for snapshot in saved))
 		self.assertEqual(settings.allowed_loaded_scan_roles[0].role, "Transport Manager")
@@ -51,6 +60,20 @@ class TestTransportSettingsBootstrap(unittest.TestCase):
 			[row.source_document_type for row in settings.demand_sources], ["Sales Order", "Material Request"]
 		)
 		self.assertTrue(all(not row.auto_submit_demand for row in settings.demand_sources))
+
+	def test_progress_backfills_run_after_install_customizations_are_synced(self):
+		module = "vuna_transport.services.planning.source_transport_progress_service"
+		with (
+			patch(f"{module}.backfill_progress") as sales_progress,
+			patch(f"{module}.backfill_other_sources") as other_progress,
+		):
+			# The installer invokes after_sync only after sync_customizations.
+			for method in hooks.after_sync:
+				frappe.get_attr(method)()
+			sales_progress.assert_called_once_with()
+			other_progress.assert_called_once_with()
+		self.assertNotIn(f"{module}.backfill_progress", hooks.after_migrate)
+		self.assertNotIn(f"{module}.backfill_other_sources", hooks.after_migrate)
 
 	def test_existing_custom_policies_are_not_modified_or_saved(self):
 		settings = self.settings(
@@ -89,9 +112,8 @@ class TestTransportSettingsBootstrap(unittest.TestCase):
 				self.assertEqual(settings.demand_sources[0].auto_submit_delivery_orders, 1)
 				self.assertEqual(settings.demand_sources[1].creation_mode, "Manual")
 
-	def test_ordinary_settings_validation_still_rejects_empty_sources(self):
-		with self.assertRaises(frappe.ValidationError):
-			self.settings().validate()
+	def test_site_settings_no_longer_require_retired_company_sources(self):
+		self.settings().validate()
 
 	def test_upgrade_patch_uses_the_same_initializer(self):
 		with patch.object(migrate_transport_demand_sources, "ensure_transport_demand_sources") as initialize:

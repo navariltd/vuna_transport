@@ -73,9 +73,17 @@ def guard_warehouse_change(doc, method=None):
 def guard_warehouse_removal(doc, method=None):
 	from vuna_transport.services.execution.vehicle_inventory_service import WAREHOUSE_FIELD
 
+	for field in ("vuna_default_transit_warehouse", "vuna_default_return_warehouse"):
+		if frappe.get_meta("Company").has_field(field):
+			companies = frappe.get_all(
+				"Company", filters={field: doc.name}, pluck="name", limit_page_length=1
+			)
+			if companies:
+				_blocked(doc.name, "Company", companies[0])
 	for field in ("default_transit_warehouse", "default_return_warehouse"):
 		if (
-			frappe.get_meta("Transport Settings").has_field(field)
+			not frappe.get_meta("Company").has_field("vuna_default_transit_warehouse")
+			and frappe.get_meta("Transport Settings").has_field(field)
 			and frappe.db.get_single_value("Transport Settings", field, cache=False) == doc.name
 		):
 			_blocked(

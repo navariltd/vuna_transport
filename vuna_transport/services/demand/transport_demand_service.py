@@ -194,7 +194,7 @@ def validate_transport_demand(demand):
 	if demand.source_document_type not in SUPPORTED_SOURCES:
 		frappe.throw(_("Unsupported transport demand source."))
 	source = frappe.get_doc(demand.source_document_type, demand.source_document)
-	require_source_enabled(source)
+	require_source_enabled(source, existing=not demand.is_new())
 	if not demand.flags.ignore_permissions:
 		source.check_permission("read")
 	require_company_access(source.company)

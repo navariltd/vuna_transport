@@ -26,7 +26,10 @@ def _approval(request, active=True):
 
 	if not source_uses_company_transport(request):
 		frappe.throw(_("The selected Delivery Method does not require a company pickup."))
-	state = get_source_policy("Return Request").required_workflow_state
+	policy = get_source_policy("Return Request", request.company)
+	if not policy.company_enabled:
+		frappe.throw(_("Enable Transport on Company before assigning a new return pickup."))
+	state = policy.required_workflow_state
 	if state and request.get("workflow_state") != state:
 		frappe.throw(_("The Return Request has not reached the configured approval state."))
 

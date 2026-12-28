@@ -138,7 +138,7 @@ def scan_delivery_note_qr(
 	if (
 		action == DISPATCHED
 		and current_status == READY_FOR_LOADING
-		and cint(frappe.db.get_single_value("Transport Settings", "allow_dispatch_without_loading_scan"))
+		and cint(frappe.get_cached_value("Company", doc.company, "vuna_allow_dispatch_without_loading_scan"))
 	):
 		previous_status = READY_FOR_LOADING
 	if current_status != previous_status:

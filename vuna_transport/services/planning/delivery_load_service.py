@@ -672,6 +672,8 @@ def _validate_dispatch_warehouse(load):
 
 def validate_capacity(load, vehicle_category=None):
 	"""Validate load capacity against a Vehicle Category, returning utilization details."""
+	from vuna_transport.services.planning.planning_error_messages import planning_message
+
 	vehicle_category = vehicle_category or load.required_vehicle_category
 	if not vehicle_category:
 		return {"valid": True, "utilization": {}}
@@ -709,7 +711,13 @@ def validate_capacity(load, vehicle_category=None):
 	)
 	if not result["compatible"]:
 		frappe.throw(
-			_("Vehicle Category {0} is incompatible: {1}").format(vehicle.name, result["rejections"][0])
+			planning_message(
+				_("Vehicle Category {0} is incompatible with this load.").format(vehicle.name),
+				result["rejections"],
+				_(
+					"Reduce or split the selected quantities, or choose a Vehicle Category that meets every requirement."
+				),
+			)
 		)
 	_validate_load_vehicle_access_limits(load, vehicle)
 

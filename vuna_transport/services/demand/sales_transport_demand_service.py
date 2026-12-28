@@ -300,7 +300,7 @@ def validate_sales_demand(demand):
 	if not demand.flags.ignore_permissions:
 		source.check_permission("read")
 	require_company_access(source.company)
-	require_source_enabled(source)
+	require_source_enabled(source, existing=not demand.is_new())
 	previous = demand.get_doc_before_save()
 	if (previous and previous.get("migration_archived")) or demand.get("migration_archived"):
 		frappe.throw(_("Historical migration demands are read-only and cannot create new transport work."))
@@ -354,7 +354,7 @@ def get_generation_status(sales_order: str) -> dict:
 	source = frappe.get_doc("Sales Order", sales_order)
 	source.check_permission("read")
 	require_company_access(source.company)
-	policy = get_source_policy("Sales Order")
+	policy = get_source_policy("Sales Order", source.company)
 	if not policy.enabled or source.docstatus != 1 or source.status in INACTIVE_SALES_STATUSES:
 		return {"can_generate": False, "native_demand": True}
 	if policy.required_workflow_state and source.get("workflow_state") != policy.required_workflow_state:

@@ -330,7 +330,8 @@ def get_return_action_context(request):
 	)
 	from vuna_transport.services.demand.source_policy_service import get_source_policy
 
-	workflow = get_source_policy("Return Request").get("required_workflow_state")
+	policy = get_source_policy("Return Request", request.company)
+	workflow = policy.get("required_workflow_state")
 	approved = not workflow or request.get("workflow_state") == workflow
 	remaining_rows = [
 		row
@@ -364,6 +365,7 @@ def get_return_action_context(request):
 	)
 	pickup_ready = (
 		active
+		and policy.company_enabled
 		and write
 		and dispatcher
 		and approved
@@ -384,6 +386,7 @@ def get_return_action_context(request):
 	available(
 		"plan",
 		pickup_ready
+		and policy.enabled
 		and not demands
 		and not tasks
 		and frappe.get_cached_doc("Delivery Method", request.delivery_method).get(

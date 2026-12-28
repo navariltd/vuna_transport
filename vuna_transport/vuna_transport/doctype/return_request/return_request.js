@@ -1012,10 +1012,12 @@ function update_goods_location_control(frm) {
 async function set_default_return_warehouse(frm) {
 	if (!frm.is_new() || !frm.doc.company || frm.doc.return_warehouse) return;
 	const company = frm.doc.company;
-	const warehouse = await frappe.db.get_single_value(
-		"Transport Settings",
-		"default_return_warehouse"
+	const { message: defaults } = await frappe.db.get_value(
+		"Company",
+		company,
+		"vuna_default_return_warehouse"
 	);
+	const warehouse = defaults?.vuna_default_return_warehouse;
 	if (!warehouse) return;
 	const { message: details } = await frappe.db.get_value("Warehouse", warehouse, [
 		"company",

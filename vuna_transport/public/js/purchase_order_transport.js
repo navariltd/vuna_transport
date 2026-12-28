@@ -24,7 +24,11 @@ frappe.ui.form.on("Purchase Order", {
 		const delivery_method = frm.doc.vuna_delivery_method;
 		const { message: policy } = await frappe.call({
 			method: "vuna_transport.services.demand.source_policy_service.get_transport_source_policy",
-			args: { source_type: "Purchase Order", delivery_method: frm.doc.vuna_delivery_method },
+			args: {
+				source_type: "Purchase Order",
+				delivery_method: frm.doc.vuna_delivery_method,
+				company: frm.doc.company,
+			},
 		});
 		if (
 			!policy?.enabled ||

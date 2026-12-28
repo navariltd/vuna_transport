@@ -156,6 +156,53 @@ test("each planning tab owns its demands, quantities and cached details", () => 
   assert.equal(result.allocations.get("CUSTOMER-ITEM").allocated_quantity, 2);
 });
 
+for (const [tab, kind, slug] of [
+  ["customers", "Sales Order", "sales-order"],
+  ["depots", "Material Request", "material-request"],
+  ["depots", "Return Request", "return-request"],
+  ["suppliers", "Purchase Order", "purchase-order"],
+]) {
+  test(`${tab} headers link to ${kind} before the Transport Demand`, () => {
+    const { result } = controller();
+    result.active_planning_tab = tab;
+    result.orders = [
+      { name: "TD-1", source_document_type: kind, source_document: "SOURCE/1" },
+    ];
+    let html;
+    result.$root = {
+      find: () => ({
+        html: (value) => {
+          html = value;
+        },
+      }),
+    };
+    result.update_select_all_state = () => {};
+    result.render_pagination = () => {};
+    result.render_demand();
+    assert.ok(html.includes(`href="/app/${slug}/SOURCE%2F1"`));
+    assert.ok(
+      html.indexOf(`href="/app/${slug}/SOURCE%2F1"`) <
+        html.indexOf('href="/app/transport-demand/TD-1"')
+    );
+    assert.ok(html.includes(`title="${kind}: SOURCE/1"`));
+  });
+}
+
+test("source links omit incomplete references and escape document names", () => {
+  const { result } = controller();
+  assert.equal(
+    result.render_source_reference({ source_document_type: "Sales Order" }),
+    ""
+  );
+  const html = result.render_source_reference({
+    source_document_type: "Sales Order",
+    source_document: '<img src=x onerror="alert(1)">',
+  });
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /%3Cimg/);
+  assert.match(html, /&lt;img/);
+});
+
 test("depot items are grouped by demand and retain warehouse stock and transaction UOM", () => {
   const { result } = controller();
   result.set_movement_items("depots", [

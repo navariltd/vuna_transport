@@ -2,6 +2,7 @@
 
 import frappe
 from frappe import _
+from frappe.utils import cint
 
 SUPPORTED_SOURCES = ("Sales Order", "Material Request", "Return Request", "Purchase Order")
 
@@ -22,19 +23,29 @@ def get_supported_source_query(
 
 	from vuna_transport.services.shared.security_service import require_doctype_permission
 
-	require_doctype_permission("Transport Settings", "read")
+	require_doctype_permission("Company", "read")
 	names = [name for name in SUPPORTED_SOURCES if txt.lower() in name.lower()]
 	offset = max(cint(start), 0)
 	return [[name] for name in names[offset : offset + min(max(cint(page_len), 1), 50)]]
 
 
-def get_source_policy(source_type):
+def get_source_policy(source_type, company=None):
 	settings = frappe.get_cached_doc("Transport Settings")
-	rows = settings.get("demand_sources") or []
-	if rows:
+	if company:
+		from vuna_transport.services.shared.company_transport_service import ENABLE, SOURCES, company_settings
+
+		owner = company_settings(company)
+		rows = owner.get(SOURCES) or []
+		enabled = bool(cint(settings.enabled) and cint(owner.get(ENABLE)))
+	else:
+		# Legacy snapshot used only by the migration and older integrations.
+		rows = settings.get("demand_sources") or []
+		enabled = bool(settings.enabled)
+	if rows or company:
 		row = next((row for row in rows if row.source_document_type == source_type), None)
 		return frappe._dict(
-			enabled=bool(settings.enabled and row and row.enabled),
+			company_enabled=enabled,
+			enabled=bool(enabled and row and row.enabled),
 			creation_mode=row.creation_mode if row else "Manual",
 			auto_submit_delivery_orders=bool(row and row.get("auto_submit_delivery_orders")),
 			auto_submit_demand=bool(row and row.auto_submit_demand),
@@ -42,6 +53,7 @@ def get_source_policy(source_type):
 		)
 	# Compatibility only for sites that have not run the source-settings migration.
 	return frappe._dict(
+		company_enabled=bool(settings.enabled),
 		enabled=bool(settings.enabled and source_type in ("Sales Order", "Material Request")),
 		creation_mode="Automatic"
 		if source_type == "Sales Order" and settings.get("auto_create_delivery_orders")
@@ -56,16 +68,16 @@ def policy_source(source):
 	return "Sales Order" if source.doctype == "Delivery Order" else source.doctype
 
 
-def require_source_enabled(source):
+def require_source_enabled(source, *, existing=False):
 	if source.doctype == "Sales Order" and source.get("vuna_shipment_diversion"):
 		frappe.throw(
 			_(
 				"This Sales Order is already assigned to a Shipment Diversion. Prepare its onward delivery from that diversion."
 			)
 		)
-	policy = get_source_policy(policy_source(source))
-	if not policy.enabled:
-		frappe.throw(_("Transport demand generation is disabled for this source in Transport Settings."))
+	policy = get_source_policy(policy_source(source), source.get("company"))
+	if not policy.enabled and not existing:
+		frappe.throw(_("Transport demand generation is disabled for this source on Company."))
 	approval_source = (
 		frappe.get_doc("Sales Order", source.sales_order) if source.doctype == "Delivery Order" else source
 	)
@@ -89,7 +101,7 @@ def automatically_create_from_source(doc, method=None):
 
 		validate_diversion_document(doc)
 		return []
-	policy = get_source_policy(policy_source(doc))
+	policy = get_source_policy(policy_source(doc), doc.get("company"))
 	if not policy.enabled or policy.creation_mode != "Automatic" or doc.docstatus != 1:
 		return []
 	if doc.get("status") in ("Stopped", "Closed", "Cancelled", "On Hold", "Completed"):
@@ -163,14 +175,22 @@ def automatically_create_from_source(doc, method=None):
 
 @frappe.whitelist()
 def get_transport_source_policy(
-	source_type: str, delivery_method: str | None = None, return_context: str | None = None
+	source_type: str,
+	delivery_method: str | None = None,
+	return_context: str | None = None,
+	company: str | None = None,
 ) -> dict:
 	from vuna_transport.services.shared.security_service import require_doctype_permission
 
 	if source_type not in SUPPORTED_SOURCES:
 		frappe.throw(_("This transport source is not supported."))
 	require_doctype_permission(source_type, "read")
-	result = dict(get_source_policy(source_type))
+	from vuna_transport.services.shared.security_service import require_company_access
+
+	if not company:
+		return {"enabled": False}
+	require_company_access(company)
+	result = dict(get_source_policy(source_type, company))
 	if source_type == "Purchase Order":
 		from vuna_transport.services.demand.delivery_method_service import (
 			get_purchase_delivery_method_workflow,
