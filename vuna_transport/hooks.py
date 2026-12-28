@@ -93,6 +93,12 @@ jinja = {
 # before_install = "vuna_transport.install.before_install"
 after_install = "vuna_transport.install.after_install"
 
+# Progress queries depend on exported custom fields, imported after after_install.
+after_sync = [
+	"vuna_transport.services.planning.source_transport_progress_service.backfill_progress",
+	"vuna_transport.services.planning.source_transport_progress_service.backfill_other_sources",
+]
+
 # Uninstallation
 # ------------
 
