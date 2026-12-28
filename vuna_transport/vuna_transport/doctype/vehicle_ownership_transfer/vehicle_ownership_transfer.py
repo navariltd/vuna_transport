@@ -23,13 +23,21 @@ class VehicleOwnershipTransfer(Document):
 
 	def on_submit(self):
 		new_owner = normalize_vehicle_owner(self.new_owner)
+		supplier = self.new_supplier if new_owner == "Supplier" else None
+		values = {"vuna_vehicle_owner": new_owner, "vuna_supplier": supplier}
+		# Direct database updates do not run Vehicle's Link-field fetches.
+		name_fields = [
+			df.fieldname
+			for df in frappe.get_meta("Vehicle").get_fields_to_fetch("vuna_supplier")
+			if df.fetch_from == "vuna_supplier.supplier_name" and not df.get("is_virtual")
+		]
+		if name_fields:
+			supplier_name = frappe.db.get_value("Supplier", supplier, "supplier_name") if supplier else None
+			values.update({fieldname: supplier_name for fieldname in name_fields})
 		frappe.db.set_value(
 			"Vehicle",
 			self.vehicle,
-			{
-				"vuna_vehicle_owner": new_owner,
-				"vuna_supplier": self.new_supplier if new_owner == "Supplier" else None,
-			},
+			values,
 			update_modified=True,
 		)
 		frappe.clear_document_cache("Vehicle", self.vehicle)

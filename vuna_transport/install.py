@@ -37,12 +37,6 @@ def after_install():
 	ensure_dispatch_scan_roles()
 	ensure_delivery_methods()
 	initialize_driver_stock_policy()
-	from vuna_transport.services.planning.source_transport_progress_service import backfill_progress
-
-	backfill_progress()
-	from vuna_transport.services.planning.source_transport_progress_service import backfill_other_sources
-
-	backfill_other_sources()
 
 
 def ensure_sales_order_transport_progress():
