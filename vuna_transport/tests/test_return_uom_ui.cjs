@@ -200,22 +200,80 @@ test("Get Items is a Button field alongside source documents, not a toolbar acti
   assert.ok(!script.includes('__("Get Received Items")'));
 });
 
-test("source-specific document creation keeps users on the request with review links", async () => {
+function creationFixture(documents = []) {
   const state = fixture();
-  let reloaded = false;
+  state.reloaded = false;
+  state.routes = [];
+  state.alerts = [];
   state.frm.doc.name = "RR-1";
   state.frm.is_dirty = () => false;
   state.frm.reload_doc = async () => {
-    reloaded = true;
+    state.reloaded = true;
   };
-  state.frappe.show_alert = () => {};
+  state.frappe.call = async (options) => {
+    state.calls.push(options);
+    return { message: documents };
+  };
+  state.frappe.set_route = (...args) => {
+    assert.equal(
+      state.reloaded,
+      true,
+      "Refresh request connections before navigating"
+    );
+    state.routes.push(args);
+  };
+  state.frappe.show_alert = (message) => state.alerts.push(message);
+  return state;
+}
+
+test("a single return draft opens its actual Stock Entry, Sales Return or Credit Note", async () => {
+  for (const doctype of ["Stock Entry", "Delivery Note", "Sales Invoice"]) {
+    const state = creationFixture([{ doctype, name: "RETURN-1" }]);
+    await state.events["Return Request"].create_return_documents(state.frm);
+    assert.deepEqual(state.routes, [["Form", doctype, "RETURN-1"]]);
+    assert.equal(state.alerts.length, 0);
+  }
+});
+
+test("multiple return drafts open a list filtered to the exact returned names", async () => {
+  for (const doctype of ["Stock Entry", "Delivery Note", "Sales Invoice"]) {
+    const state = creationFixture([
+      { doctype, name: "RETURN-1" },
+      { doctype, name: "RETURN-2" },
+    ]);
+    await state.events["Return Request"].create_return_documents(state.frm);
+    assert.deepEqual(JSON.parse(JSON.stringify(state.routes)), [
+      [
+        "List",
+        doctype,
+        { docstatus: 0, name: ["in", ["RETURN-1", "RETURN-2"]] },
+      ],
+    ]);
+    assert.equal(state.alerts.length, 0);
+  }
+});
+
+test("an empty creation result refreshes the request without opening an unfiltered list", async () => {
+  const state = creationFixture();
   await state.events["Return Request"].create_return_documents(state.frm);
   assert.equal(
     state.calls[0].method,
     "vuna_transport.services.execution.multi_source_return_service.create_return_documents"
   );
   assert.equal(state.calls[0].args.return_request, "RR-1");
-  assert.equal(reloaded, true);
+  assert.equal(state.reloaded, true);
+  assert.equal(state.routes.length, 0);
+  assert.equal(state.alerts.length, 1);
+});
+
+test("mixed voucher types are not silently lost by routing to only one type's list", async () => {
+  const state = creationFixture([
+    { doctype: "Delivery Note", name: "RETURN-1" },
+    { doctype: "Sales Invoice", name: "RETURN-2" },
+  ]);
+  await state.events["Return Request"].create_return_documents(state.frm);
+  assert.equal(state.routes.length, 0);
+  assert.match(state.alerts[0].message, /Review them under Return Documents/);
 });
 
 test("document creation never submits unsaved return edits", async () => {
