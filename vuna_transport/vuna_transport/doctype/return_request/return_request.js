@@ -639,6 +639,16 @@ frappe.ui.form.on("Return Request", {
 			frappe.set_route("Form", documents[0].doctype, documents[0].name);
 			return;
 		}
+		if (
+			documents?.length > 1 &&
+			documents.every((document) => document.doctype === documents[0].doctype)
+		) {
+			frappe.set_route("List", documents[0].doctype, {
+				docstatus: 0,
+				name: ["in", documents.map((document) => document.name)],
+			});
+			return;
+		}
 		frappe.show_alert({
 			message: documents?.length
 				? __("{0} return draft(s) ready. Review them under Return Documents.", [
