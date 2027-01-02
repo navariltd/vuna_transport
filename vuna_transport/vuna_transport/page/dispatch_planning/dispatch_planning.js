@@ -160,10 +160,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 						<div class="dp-toolbar-actions">
 							<button class="btn btn-default btn-sm btn-edit-load">${__("Edit Draft Load")}</button>
 							<button class="btn btn-default btn-sm btn-new-plan" hidden>${__("New Bundle")}</button>
-							<button class="btn btn-default btn-sm btn-native-filter">${__("Add Filter")}</button>
-							<button class="btn btn-default btn-sm btn-clear-native-filter" title="${__(
-								"Clear added filters"
-							)}">×</button>
+							<div class="dp-native-filter"></div>
 						<button class="btn btn-default btn-refresh">${__("Refresh")}</button>
 						<button class="btn btn-default btn-suggest">${__("Suggest Loads")}</button>
 						</div>
@@ -285,7 +282,11 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 	}
 
 	async make_native_filter_group() {
-		const $button = this.$root.find(".btn-native-filter");
+		const { $selector, filter_button, filter_x_button } = frappe.ui.FilterGroup.make_buttons();
+		filter_button.addClass("btn-native-filter");
+		filter_x_button.addClass("btn-clear-native-filter");
+		this.$root.find(".dp-native-filter").empty().append($selector);
+		const $button = filter_button;
 		$button.prop("disabled", true);
 		try {
 			await frappe.model.with_doctype(this.customer_context.doctype);
@@ -301,10 +302,11 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		this.filter_group = new frappe.ui.FilterGroup({
 			parent: this.$root.find(".dp-toolbar-actions"),
 			doctype: this.customer_context.doctype,
-			filter_button: this.$root.find(".btn-native-filter"),
-			filter_x_button: this.$root.find(".btn-clear-native-filter"),
+			filter_button,
+			filter_x_button,
 			on_change: () => this.filters_changed(),
 		});
+		this.filter_group.update_filter_button();
 		$button.prop("disabled", false);
 	}
 
