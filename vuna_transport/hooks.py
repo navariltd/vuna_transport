@@ -243,6 +243,7 @@ doc_events = {
 			"vuna_transport.services.fleet.vehicle_allocation_service.sync_allocation_execution_status_for_delivery_note",
 		],
 		"before_submit": [
+			"vuna_transport.services.execution.direct_delivery_note_service.validate_unlinked_submission",
 			"vuna_transport.services.execution.return_service.validate_linked_sales_return_submission",
 			"vuna_transport.services.execution.vehicle_inventory_service.validate_stock_document",
 		],
