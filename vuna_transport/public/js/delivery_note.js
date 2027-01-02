@@ -11,6 +11,7 @@ frappe.ui.form.on("Delivery Note", {
 	},
 
 	refresh(frm) {
+		add_direct_load_link_action(frm);
 		hide_standard_delivery_trip_action_for_allocated_load(frm);
 		if (frm.doc.vuna_shipment_diversion && !frm.doc.is_return)
 			frappe
@@ -40,6 +41,36 @@ frappe.ui.form.on("Delivery Note", {
 		);
 	},
 });
+
+function add_direct_load_link_action(frm) {
+	if (
+		frm.doc.docstatus !== 0 ||
+		frm.doc.is_return ||
+		frm.doc.vuna_delivery_load ||
+		frm.doc.vuna_shipment_diversion ||
+		!frm.perm?.some((permission) => permission.write) ||
+		!frappe.model.can_read("Transport Load") ||
+		!frappe.model.can_read("Transport Demand") ||
+		frm.is_new() ||
+		!(frm.doc.items || []).some((row) => row.against_sales_order)
+	)
+		return;
+	frm.add_custom_button(
+		__("Link Transport Load"),
+		() => {
+			if (frm.is_dirty()) {
+				frappe.msgprint(
+					__("Save this Delivery Note before reviewing Transport Load matches.")
+				);
+				return;
+			}
+			frappe
+				.require("/assets/vuna_transport/js/direct_delivery_note_link.js")
+				.then(() => vuna_transport.direct_delivery_note_link.show(frm));
+		},
+		__("Actions")
+	);
+}
 
 function add_return_inspection_action(frm) {
 	if (
