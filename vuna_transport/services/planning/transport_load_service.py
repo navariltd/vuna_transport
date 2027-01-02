@@ -371,9 +371,14 @@ def bundle_transport_demands(demand_names: list | str, source_warehouse: str | N
 
 
 @frappe.whitelist()
-def get_transfer_load_items(transport_demand: str) -> list:
+def get_transfer_load_items(transport_demand: str, transport_load: str | None = None) -> list:
 	"""Read live unallocated transfer quantities in the original requested UOM."""
-	require_doctype_permission("Transport Load", "create")
+	if transport_load:
+		from vuna_transport.services.planning.planner_load_edit_service import editable_load
+
+		editable_load(transport_load)
+	else:
+		require_doctype_permission("Transport Load", "create")
 	demand = frappe.get_doc("Transport Demand", transport_demand)
 	demand.check_permission("read")
 	require_company_access(demand.company)
@@ -397,8 +402,8 @@ def get_transfer_load_items(transport_demand: str) -> list:
 		None,
 	)
 	live = {item["source_item"]: item["stock_qty"] for item in (leg or {}).get("items", [])}
-	committed = get_committed_quantities([item.name for item in demand.items])
-	posted = get_posted_transfer_quantities([item.name for item in demand.items])
+	committed = get_committed_quantities([item.name for item in demand.items], transport_load)
+	posted = get_posted_transfer_quantities([item.name for item in demand.items], transport_load)
 	rows = []
 	for item in demand.items:
 		available = available_stock_quantity(
@@ -413,9 +418,14 @@ def get_transfer_load_items(transport_demand: str) -> list:
 			{
 				"transport_demand": demand.name,
 				"transport_demand_item": item.name,
+				"source_warehouse": demand.source_warehouse,
+				"destination_warehouse": demand.destination_warehouse,
+				"required_date": demand.required_date,
 				"item_code": item.item_code,
 				"item_name": frappe.get_cached_value("Item", item.item_code, "item_name"),
 				"available_quantity": available / factor,
+				"available_stock_qty": available,
+				"stock_uom": item.stock_uom,
 				"allocated_quantity": available / factor,
 				"uom": item.transaction_uom,
 			}
@@ -431,10 +441,15 @@ def get_transfer_planning_items(
 	date_to: str | None = None,
 	start: int = 0,
 	planning_filters: dict | str | None = None,
+	transport_load: str | None = None,
 ) -> dict:
 	"""Bounded, permission-filtered transfer pool with live Stock UOM balances."""
 	require_doctype_permission("Transport Demand", "read")
 	require_company_access(company)
+	if transport_load:
+		from vuna_transport.services.planning.planner_load_edit_service import editable_load
+
+		editable_load(transport_load, company)
 	if not company:
 		frappe.throw(_("Select a company first."))
 	if date_from and date_to and getdate(date_from) > getdate(date_to):
@@ -486,8 +501,8 @@ def get_transfer_planning_items(
 			None,
 		)
 		live = {item["source_item"]: item["stock_qty"] for item in (leg or {}).get("items", [])}
-		committed = get_committed_quantities([item.name for item in demand.items])
-		posted = get_posted_transfer_quantities([item.name for item in demand.items])
+		committed = get_committed_quantities([item.name for item in demand.items], transport_load)
+		posted = get_posted_transfer_quantities([item.name for item in demand.items], transport_load)
 		for item in demand.items:
 			available = available_stock_quantity(
 				item.stock_qty, live.get(item.source_item), committed.get(item.name), posted.get(item.name)

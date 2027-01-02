@@ -31,7 +31,7 @@ frappe.pages["dispatch-planning"].on_page_load = function (wrapper) {
 frappe.pages["dispatch-planning"].on_page_show = function (wrapper) {
 	document.body.classList.add("dispatch-planning-active");
 	if (frappe.dispatch_planning_controller) {
-		frappe.dispatch_planning_controller.refresh();
+		frappe.dispatch_planning_controller.open_from_route();
 	} else if (!frappe.dispatch_planning_vue_loading) {
 		load_vue(wrapper);
 	}
@@ -158,6 +158,8 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				<div class="dp-toolbar">
 					<div class="dp-toolbar-header">
 						<div class="dp-toolbar-actions">
+							<button class="btn btn-default btn-sm btn-edit-load">${__("Edit Draft Load")}</button>
+							<button class="btn btn-default btn-sm btn-new-plan" hidden>${__("New Bundle")}</button>
 							<button class="btn btn-default btn-sm btn-native-filter">${__("Add Filter")}</button>
 							<button class="btn btn-default btn-sm btn-clear-native-filter" title="${__(
 								"Clear added filters"
@@ -166,6 +168,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 						<button class="btn btn-default btn-suggest">${__("Suggest Loads")}</button>
 						</div>
 					</div>
+					<div class="dp-edit-context" role="status" hidden></div>
 					<div class="dp-filter-grid" role="group" aria-label="${__("Planning Filters")}"></div>
 				</div>
 				<div class="dp-planning-tabs" role="tablist" aria-label="${__("Planning demand type")}">
@@ -384,6 +387,8 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 	}
 
 	bind_events() {
+		this.$root.on("click", ".btn-edit-load", () => this.select_draft_load());
+		this.$root.on("click", ".btn-new-plan", () => this.finish_editing());
 		this.$root.on("click", ".dp-planning-tab", (event) =>
 			this.switch_planning_tab(event.currentTarget.dataset.planningTab)
 		);
@@ -405,7 +410,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		this.$root
 			.find(".dp-demand, .dp-transfer-demand, .dp-supplier-demand")
 			.on("scroll.dp-incremental", () => this.maybe_load_more());
-		this.$root.on("click", ".btn-refresh", () => this.refresh(true));
+		this.$root.on("click", ".btn-refresh", () => this.refresh(!this.editing_load));
 		this.$root.on("click", ".btn-suggest", () => this.load_suggestions());
 		this.$root.on("click", ".btn-evaluate", () => this.evaluate_plan());
 		this.$root.on("click", ".btn-create-load", () => this.create_load());
@@ -426,6 +431,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 	}
 
 	switch_planning_tab(tab) {
+		if (this.editing_load && tab !== this.editing_tab) return;
 		this.close_grouping_popover();
 		if (!["customers", "depots", "suppliers"].includes(tab)) return;
 		this.active_planning_tab = tab;
@@ -515,6 +521,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 	}
 
 	async refresh(clear_selection = false, refresh_resources = true, append = false) {
+		if (this.opening_plan || this.saving_plan) return;
 		this.close_grouping_popover();
 		const filters = this.get_filter_values();
 		if (!filters.company) return;
@@ -526,6 +533,14 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		clear_selection ||= company_changed;
 		if (company_changed) append = false;
 		this.planning_company = filters.company;
+		// Clear before rendering or launching any requests. Rendering a stale plan
+		// can itself start an estimate request against the newly reserved rows.
+		if (clear_selection) {
+			for (const state of Object.values(this.planning_states || {}))
+				state.allocations.clear();
+			this.cost_request_id += 1;
+			this.clear_plan();
+		}
 		const request_id = append ? this.refresh_request_id : ++this.refresh_request_id;
 		if (!append) {
 			for (const tab of ["customers", "depots", "suppliers"]) {
@@ -549,11 +564,6 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		if (!append) this.refresh_transfers(request_id);
 		if (!append) this.refresh_suppliers(request_id);
 		if (!append) this.clear_suggestions();
-		if (clear_selection) {
-			for (const state of Object.values(this.planning_states || {}))
-				state.allocations.clear();
-			this.clear_plan();
-		}
 		// Stock is a live warehouse snapshot, not a permanent demand detail cache.
 		const state = this.planning_state("customers");
 		if (!append) {
@@ -590,6 +600,21 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 			if (request_id !== this.refresh_request_id || this.destroyed) return;
 			if (!append) state.orders = [];
 			state.orders.push(...added);
+			if (this.editing_load && this.editing_tab === "customers") {
+				const selected = [
+					...new Set([
+						...(this.edit_parent_names || []),
+						...[...state.allocations.values()].map((row) => row.delivery_order),
+					]),
+				];
+				await this.ensure_details(selected, state);
+				if (request_id !== this.refresh_request_id || this.destroyed) return;
+				const visible = new Set(state.orders.map((row) => row.name));
+				for (const name of selected) {
+					if (!visible.has(name) && state.details[name])
+						state.orders.unshift(state.details[name]);
+				}
+			}
 			state.planning_issues = demand.planning_issues || [];
 			state.next_start = demand.next_start ?? args.start + (demand.orders || []).length;
 			state.has_more = demand.has_more && state.next_start > args.start;
@@ -630,6 +655,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				silent: true,
 				args: {
 					company: filters.company,
+					transport_load: this.editing_load || null,
 					source_warehouse: filters.source_warehouse,
 					date_from: filters.required_delivery_date_from,
 					date_to: filters.required_delivery_date_to,
@@ -650,6 +676,11 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				append ? this.transfer_items : [],
 				response.message.items || []
 			);
+			if (this.editing_tab === "depots")
+				this.transfer_items = this.merge_movement_items(
+					this.transfer_items,
+					this.edit_seed || []
+				);
 			this.set_movement_items("depots", this.transfer_items, append);
 		} catch (error) {
 			if (
@@ -686,6 +717,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				silent: true,
 				args: {
 					company: filters.company,
+					transport_load: this.editing_load || null,
 					date_from: filters.required_delivery_date_from,
 					date_to: filters.required_delivery_date_to,
 					planning_filters: this.get_configured_filter_values(filters),
@@ -705,6 +737,11 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				append ? this.supplier_items : [],
 				message.items || []
 			);
+			if (this.editing_tab === "suppliers")
+				this.supplier_items = this.merge_movement_items(
+					this.supplier_items,
+					this.edit_seed || []
+				);
 			this.set_movement_items("suppliers", this.supplier_items, append);
 		} catch (error) {
 			if (request_id === this.refresh_request_id && version === this.supplier_request_id) {
@@ -1302,9 +1339,16 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 		if (!requests.has(request_key)) {
 			requests.set(
 				request_key,
-				this.call("get_delivery_order_details", {
-					delivery_order_names: missing,
-				})
+				(async () => {
+					const rows = [];
+					for (let start = 0; start < missing.length; start += 50)
+						rows.push(
+							...(await this.call("get_delivery_order_details", {
+								delivery_order_names: missing.slice(start, start + 50),
+							}))
+						);
+					return rows;
+				})()
 					.then((rows) => {
 						if (this.destroyed || state.details !== details) return;
 						for (const row of rows) details[row.name] = row;
@@ -1450,6 +1494,9 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 	}
 
 	render_plan() {
+		this.$root
+			.find(".btn-create-load")
+			.text(this.editing_load ? __("Save Transport Load") : __("Create Transport Load"));
 		this.cost_request_id += 1;
 		const rows = [...this.allocations.values()];
 		const $content = this.$root.find(".dp-plan-content");
@@ -1659,6 +1706,7 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 	}
 
 	async evaluate_plan() {
+		if (this.saving_plan || this.opening_plan) return;
 		clearTimeout(this.plan_evaluation_timer);
 		const evaluation_id = ++this.plan_evaluation_id;
 		const rows = [...this.allocations.values()];
@@ -1682,32 +1730,158 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 
 	schedule_plan_evaluation() {
 		clearTimeout(this.plan_evaluation_timer);
-		if (!this.allocations.size) return;
+		if (!this.allocations.size || this.saving_plan || this.opening_plan) return;
 		this.$root.find(".dp-plan-content").html(this.loading());
 		this.plan_evaluation_timer = setTimeout(() => this.evaluate_plan(), 300);
 	}
 
+	async open_from_route() {
+		const name = frappe.route_options?.transport_load;
+		if (!name) return this.refresh();
+		delete frappe.route_options.transport_load;
+		return this.open_draft_load(name);
+	}
+
+	select_draft_load() {
+		frappe.prompt(
+			{
+				fieldname: "transport_load",
+				fieldtype: "Link",
+				options: "Transport Load",
+				label: __("Draft Transport Load"),
+				reqd: 1,
+				get_query: () => ({
+					filters: { docstatus: 0, company: this.get_filter_values().company },
+				}),
+			},
+			({ transport_load }) => this.open_draft_load(transport_load),
+			__("Edit Draft Load"),
+			__("Open")
+		);
+	}
+
+	async open_draft_load(name) {
+		if (this.opening_plan || this.saving_plan) return;
+		this.opening_plan = true;
+		clearTimeout(this.plan_evaluation_timer);
+		clearTimeout(this.filter_timer);
+		this.plan_evaluation_id += 1;
+		this.cost_request_id += 1;
+		this.refresh_request_id += 1;
+		try {
+			const { message: plan } = await frappe.call({
+				method: "vuna_transport.services.planning.planner_load_edit_service.get_draft_plan",
+				args: { transport_load: name },
+				freeze: true,
+			});
+			for (const state of Object.values(this.planning_states || {}))
+				state.allocations.clear();
+			this.editing_load = plan.name;
+			this.edit_modified = plan.modified;
+			this.editing_tab =
+				{ "Supplier Pickup": "suppliers", "Warehouse Transfer": "depots" }[
+					plan.movement_type
+				] || "customers";
+			this.edit_seed = plan.movement_items;
+			this.edit_parent_names = [
+				...new Set(plan.allocations.map((row) => row.delivery_order)),
+			];
+			await this.filters.company.set_value(plan.company);
+			await this.filters.source_warehouse.set_value(plan.source_warehouse || "");
+			await this.vehicle_category.set_value(plan.required_vehicle_category || "");
+			this.planning_company = plan.company;
+			this.switch_planning_tab(this.editing_tab);
+			for (const row of plan.allocations) this.allocations.set(row.delivery_order_item, row);
+			this.$root
+				.find(".dp-edit-context")
+				.prop("hidden", false)
+				.text(__("Editing draft {0}", [name]));
+			this.$root.find(".btn-new-plan").prop("hidden", false);
+			this.$root.find(".btn-suggest, .btn-edit-load").prop("disabled", true);
+			this.$root.find(".dp-planning-tab").each((_, element) => {
+				element.disabled = element.dataset.planningTab !== this.editing_tab;
+			});
+			this.filters.company.df.read_only = 1;
+			this.filters.company.refresh();
+		} catch (error) {
+			this.show_plan_error(error);
+		} finally {
+			this.opening_plan = false;
+			clearTimeout(this.filter_timer);
+			await this.refresh();
+		}
+	}
+
+	async finish_editing() {
+		this.editing_load = null;
+		this.editing_tab = null;
+		this.edit_seed = [];
+		this.edit_modified = null;
+		this.edit_parent_names = [];
+		this.$root.find(".dp-edit-context, .btn-new-plan").prop("hidden", true);
+		this.$root.find(".btn-suggest, .btn-edit-load, .dp-planning-tab").prop("disabled", false);
+		this.filters.company.df.read_only = 0;
+		this.filters.company.refresh();
+		clearTimeout(this.filter_timer);
+		return this.refresh(true);
+	}
+
+	canonical_allocations(rows) {
+		const context =
+			this.active_planning_tab && this.active_planning_tab !== "customers"
+				? { order_field: "transport_demand", item_field: "transport_demand_item" }
+				: this.customer_context;
+		return rows.map((row) => ({
+			[context.order_field]: row.delivery_order,
+			[context.item_field]: row.delivery_order_item,
+			allocated_quantity: row.allocated_quantity,
+		}));
+	}
+
 	async create_load() {
-		if (!this.plan) return;
+		if (!this.plan || this.saving_plan) return;
+		this.saving_plan = true;
+		clearTimeout(this.plan_evaluation_timer);
+		this.plan_evaluation_id += 1;
+		this.cost_request_id += 1;
+		this.$root.find(".btn-create-load").prop("disabled", true);
 		try {
 			const vehicle_category =
 				this.selected_vehicle_category() || this.plan.recommended_vehicle_category;
-			const name = await this.call(
-				"create_delivery_load_from_plan",
-				{ allocations: [...this.allocations.values()], vehicle_category },
-				true
-			);
+			const args = { allocations: [...this.allocations.values()], vehicle_category };
+			let name;
+			if (this.editing_load) {
+				const response = await frappe.call({
+					method: "vuna_transport.services.planning.planner_load_edit_service.save_draft_plan",
+					type: "POST",
+					freeze: true,
+					args: {
+						...args,
+						allocations: this.canonical_allocations(args.allocations),
+						transport_load: this.editing_load,
+						modified: this.edit_modified,
+					},
+				});
+				name = response.message;
+			} else name = await this.call("create_delivery_load_from_plan", args, true);
 			frappe.show_alert({
-				message: __("Transport Load {0} created", [name]),
+				message: this.editing_load
+					? __("Transport Load {0} updated", [name])
+					: __("Transport Load {0} created", [name]),
 				indicator: "green",
 			});
-			frappe.set_route("Form", "Transport Load", name);
+			this.saving_plan = false;
+			await this.finish_editing();
 		} catch (error) {
 			this.show_plan_error(error);
+		} finally {
+			this.saving_plan = false;
+			this.$root.find(".btn-create-load").prop("disabled", !this.plan);
 		}
 	}
 
 	async load_suggestions() {
+		if (this.editing_load || this.saving_plan) return;
 		const filters = this.get_filter_values();
 		if (!filters.company) return;
 		const request_id = ++this.suggestion_request_id;
@@ -1889,6 +2063,11 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 	}
 
 	async create_from_suggestion(event) {
+		if (this.saving_plan || this.editing_load) return;
+		this.saving_plan = true;
+		clearTimeout(this.plan_evaluation_timer);
+		this.plan_evaluation_id += 1;
+		this.cost_request_id += 1;
 		const suggestion = this.suggestions[cint($(event.currentTarget).data("index"))];
 		try {
 			const response = await frappe.call({
@@ -1898,9 +2077,16 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 				freeze: true,
 				freeze_message: __("Revalidating and creating Transport Load..."),
 			});
-			frappe.set_route("Form", "Transport Load", response.message);
+			frappe.show_alert({
+				message: __("Transport Load {0} created", [response.message]),
+				indicator: "green",
+			});
+			this.saving_plan = false;
+			await this.finish_editing();
 		} catch (error) {
 			this.show_plan_error(error);
+		} finally {
+			this.saving_plan = false;
 		}
 	}
 
@@ -2009,7 +2195,9 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 	clear_suggestions() {
 		this.suggestion_request_id += 1;
 		this.suggestions = [];
-		this.$root.find(".btn-suggest").prop("disabled", false);
+		this.$root
+			.find(".btn-suggest")
+			.prop("disabled", Boolean(this.editing_load || this.saving_plan));
 		this.$root.find(".dp-suggestions-section").prop("open", false);
 		this.$root
 			.find(".dp-suggestions")
@@ -2035,20 +2223,22 @@ vuna_transport.DispatchPlanning.Controller = class DispatchPlanningController {
 	}
 
 	async call(method, args, freeze = false) {
+		if (
+			this.editing_load &&
+			[
+				"get_planning_demand",
+				"get_delivery_order_details",
+				"evaluate_manual_load_plan",
+				"get_cost_structure_estimates",
+			].includes(method)
+		)
+			args = { ...args, transport_load: this.editing_load };
 		// Internal selection keys are presentation-only. Send the server's explicit
 		// Link dialect, never Transport Demand IDs in Delivery Order Link fields.
 		if (args?.allocations) {
-			const context =
-				this.active_planning_tab && this.active_planning_tab !== "customers"
-					? { order_field: "transport_demand", item_field: "transport_demand_item" }
-					: this.customer_context;
 			args = {
 				...args,
-				allocations: args.allocations.map((row) => ({
-					[context.order_field]: row.delivery_order,
-					[context.item_field]: row.delivery_order_item,
-					allocated_quantity: row.allocated_quantity,
-				})),
+				allocations: this.canonical_allocations(args.allocations),
 				source_warehouse:
 					this.active_planning_tab === "suppliers"
 						? null

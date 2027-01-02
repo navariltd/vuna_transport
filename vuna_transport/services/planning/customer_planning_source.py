@@ -57,7 +57,9 @@ def allocation_fields():
 	)
 
 
-def metrics(names, include_items=False, source_warehouse=None, tolerate_stale_grouping=False):
+def metrics(
+	names, include_items=False, source_warehouse=None, tolerate_stale_grouping=False, exclude_load=None
+):
 	"""Bounded callers have already permission-filtered these demand parents.
 
 	Re-use the live Sales Order balance checks used by load validation, not stale
@@ -76,7 +78,7 @@ def metrics(names, include_items=False, source_warehouse=None, tolerate_stale_gr
 		try:
 			if tolerate_stale_grouping:
 				frappe.flags.mute_messages = True
-			values = available_items(demand)
+			values = available_items(demand, exclude_load=exclude_load)
 		except CustomerDemandGroupingChanged as error:
 			if not tolerate_stale_grouping:
 				raise
@@ -89,8 +91,8 @@ def metrics(names, include_items=False, source_warehouse=None, tolerate_stale_gr
 		coalesce(sum(case when l.docstatus=0 then i.allocated_quantity else 0 end),0) reserved,
 		coalesce(sum(case when l.docstatus=1 then i.allocated_quantity else 0 end),0) allocated
 		from `tabTransport Load Item` i join `tabTransport Load` l on l.name=i.parent
-		where i.transport_demand=%s and l.docstatus in (0,1) group by i.transport_demand_item""",
-			name,
+		where i.transport_demand=%s and l.docstatus in (0,1) and l.name!=%s group by i.transport_demand_item""",
+			(name, exclude_load or ""),
 			as_dict=True,
 		)
 		by_item = {row.transport_demand_item: row for row in quantities}
