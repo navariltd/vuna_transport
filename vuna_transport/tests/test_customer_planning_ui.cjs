@@ -1077,6 +1077,10 @@ test("plan summary stays above the actions and clears when a plan becomes stale"
             node.content = value;
             return node;
           },
+          text(value) {
+            node.content = value;
+            return node;
+          },
           prop(key, value) {
             node[key] = value;
             return node;

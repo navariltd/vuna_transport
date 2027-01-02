@@ -22,7 +22,7 @@ onMounted(async () => {
 		customer_context: context,
 	});
 	frappe.dispatch_planning_controller = controller;
-	controller.refresh();
+	controller.open_from_route();
 });
 
 onBeforeUnmount(() => {

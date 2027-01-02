@@ -33,7 +33,7 @@ test("bounded layout follows page visibility rather than URL spelling and is rem
     pages: { "dispatch-planning": {} },
     ui: { make_app_page() {} },
     require: () => new Promise(() => {}),
-    dispatch_planning_controller: { refresh() {} },
+    dispatch_planning_controller: { open_from_route() {} },
   };
   vm.runInNewContext(
     fs.readFileSync(
