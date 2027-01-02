@@ -83,7 +83,8 @@
   "section_break_noxp",
   "remarks",
   "amended_from",
-  "cost_breakdown"
+  "cost_breakdown",
+  "connections_tab"
  ],
  "fields": [
   {
@@ -600,6 +601,12 @@
    "fieldtype": "Datetime",
    "depends_on": "eval:!!doc.transport_handover",
    "mandatory_depends_on": "eval:!!doc.transport_handover"
+  },
+  {
+   "fieldname": "connections_tab",
+   "fieldtype": "Tab Break",
+   "label": "Connections",
+   "show_dashboard": 1
   }
  ],
  "grid_page_length": 50,
@@ -620,7 +627,7 @@
    "table_fieldname": "delivery_loads"
   }
  ],
- "modified": "2026-12-10 15:21:52.135403",
+ "modified": "2027-01-02 06:33:38.721419",
  "modified_by": "Administrator",
  "module": "Vuna Transport",
  "name": "Vehicle Allocation",
