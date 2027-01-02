@@ -34,7 +34,9 @@
 .dp-filter-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px 12px; margin-top: 8px; }
 .dp-filter-grid .frappe-control,
 .dp-filter-grid .form-group { margin-bottom: 0; min-width: 0; }
-.dp-toolbar-actions { display: flex; gap: 8px; }
+.dp-toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dp-edit-context { font-weight: 600; padding-top: 8px; }
+.dp-demand, .dp-transfer-demand, .dp-supplier-demand, .dp-sidebar { overscroll-behavior-y: contain; }
 .dp-section { margin-top: 10px; padding: 10px; }
 .dp-section-title { font-size: var(--text-md); font-weight: 600; }
 .dp-section-heading { align-items: center; display: flex; justify-content: space-between; }
@@ -231,6 +233,7 @@
 /* Bound only this desktop page, not Desk's forms and lists. Frappe can add
    bottom padding for floating widgets; it is unused space in this workspace. */
 @media (min-width: 1101px) and (min-height: 601px) {
+	body.dispatch-planning-active { overflow: hidden; }
 	body.dispatch-planning-active .main-section {
 		display: flex;
 		flex-direction: column;
@@ -254,7 +257,10 @@
 	body.dispatch-planning-active .dispatch-planning-page .page-head { flex: none; }
 	/* Frappe reserves 20% for a form sidebar; this page is single-column. */
 	body.dispatch-planning-active .dispatch-planning-page .layout-main-section-wrapper { width: 100%; min-width: 0; }
-	body.dispatch-planning-active .dispatch-planning { flex: 1; margin: 0; }
+	body.dispatch-planning-active .dispatch-planning { flex: 1; margin: 0; overflow: hidden; }
+	body.dispatch-planning-active .dispatch-planning-page .page-body,
+	body.dispatch-planning-active .dispatch-planning-page .page-wrapper,
+	body.dispatch-planning-active .dispatch-planning-page .layout-main-section-wrapper { overflow: hidden; }
 	.dp-tab-panel { flex: 1; min-height: 0; }
 	.dp-tab-panel > .dp-demand-section { flex: 1; height: auto; min-height: 0; }
 	.dp-tab-panel > .dp-suggestions-section { max-height: 45%; overflow-y: auto; }

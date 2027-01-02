@@ -73,6 +73,22 @@ frappe.ui.form.on("Transport Load", {
 	},
 
 	async refresh(frm) {
+		if (!frm.is_new() && frm.doc.docstatus === 0 && frm.perm?.some((p) => p.write)) {
+			frm.add_custom_button(
+				__("Edit in Dispatch Planning"),
+				() => {
+					if (frm.is_dirty()) {
+						frappe.msgprint(
+							__("Save this Transport Load before opening Dispatch Planning.")
+						);
+						return;
+					}
+					frappe.route_options = { transport_load: frm.doc.name };
+					frappe.set_route("dispatch-planning");
+				},
+				__("Planning")
+			);
+		}
 		if (frm.perm?.some((p) => p.write) && !frm.is_new() && frm.doc.docstatus !== 2)
 			frappe
 				.call({

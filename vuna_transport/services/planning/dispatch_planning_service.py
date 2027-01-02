@@ -43,6 +43,7 @@ from vuna_transport.services.planning.dispatch_filter_service import (
 	validate_configured_filters,
 )
 from vuna_transport.services.planning.load_validation_service import validate_load_allocations
+from vuna_transport.services.planning.planner_load_edit_service import apply_edit_context, editable_load
 from vuna_transport.services.shared.security_service import (
 	require_company_access,
 	require_doctype_permission,
@@ -93,10 +94,13 @@ def get_planning_demand(
 	start: int = 0,
 	page_length: int = 50,
 	required_delivery_date: str | None = None,
+	transport_load: str | None = None,
 ):
 	"""Return a paginated demand list and bounded warehouse summaries."""
 	require_doctype_permission(source.doctype(), "read")
 	require_company_access(company)
+	if transport_load:
+		editable_load(transport_load, company)
 	if required_vehicle_category:
 		require_doctype_permission("Vehicle Category", "read")
 	configured_filters = validate_configured_filters(company, planning_filters)
@@ -149,7 +153,10 @@ def get_planning_demand(
 	pool_truncated = len(orders) > MAX_SUMMARY_ORDERS
 	orders = orders[:MAX_SUMMARY_ORDERS]
 	metrics = _get_order_metrics(
-		[row.name for row in orders], source_warehouse=source_warehouse, tolerate_stale_grouping=True
+		[row.name for row in orders],
+		source_warehouse=source_warehouse,
+		tolerate_stale_grouping=True,
+		exclude_load=transport_load,
 	)
 	planning_issues = [
 		{"name": name, "message": values["planning_issue"]}
@@ -194,9 +201,13 @@ def get_dispatch_planning_filter_definitions(company: str | None = None):
 
 
 @frappe.whitelist()
-def get_delivery_order_details(delivery_order_names: list | str, source_warehouse: str | None = None):
+def get_delivery_order_details(
+	delivery_order_names: list | str, source_warehouse: str | None = None, transport_load: str | None = None
+):
 	"""Return item-level balances for a bounded set of readable Delivery Orders."""
 	require_doctype_permission(source.doctype(), "read")
+	if transport_load:
+		editable_load(transport_load)
 	names = _parse_names(delivery_order_names, MAX_DETAIL_ORDERS)
 	orders = frappe.get_list(
 		source.doctype(),
@@ -211,7 +222,9 @@ def get_delivery_order_details(delivery_order_names: list | str, source_warehous
 		)
 	for company in {order.company for order in orders}:
 		require_company_access(company)
-	metrics = _get_order_metrics(names, include_items=True, source_warehouse=source_warehouse)
+	metrics = _get_order_metrics(
+		names, include_items=True, source_warehouse=source_warehouse, exclude_load=transport_load
+	)
 	return [
 		{
 			**_format_demand_row(order, metrics.get(order.name)),
@@ -223,13 +236,20 @@ def get_delivery_order_details(delivery_order_names: list | str, source_warehous
 
 @frappe.whitelist()
 def evaluate_manual_load_plan(
-	allocations: list | str, vehicle_category: str | None = None, source_warehouse: str | None = None
+	allocations: list | str,
+	vehicle_category: str | None = None,
+	source_warehouse: str | None = None,
+	transport_load: str | None = None,
 ):
 	"""Recalculate a proposed manual load without reserving or saving anything."""
-	require_doctype_permission("Transport Load", "create")
+	if transport_load:
+		editable_load(transport_load)
+	else:
+		require_doctype_permission("Transport Load", "create")
 	load = build_delivery_load_from_allocations(
 		allocations, vehicle_category, source_warehouse=source_warehouse
 	)
+	apply_edit_context(load, transport_load)
 	_validate_planning_load(load)
 	compatible_names = get_compatible_vehicle_category_names(load)
 	recommended = recommend_vehicle_category(load) if compatible_names else None
@@ -406,7 +426,10 @@ def _rank_costed_vehicles(candidates):
 
 @frappe.whitelist()
 def get_cost_structure_estimates(
-	allocations: list | str, vehicle_category: str | None = None, source_warehouse: str | None = None
+	allocations: list | str,
+	vehicle_category: str | None = None,
+	source_warehouse: str | None = None,
+	transport_load: str | None = None,
 ):
 	"""Compare applicable Cost Structures before a physical Vehicle is selected."""
 	require_doctype_permission("Transport Load", "read")
@@ -414,6 +437,7 @@ def get_cost_structure_estimates(
 	load = build_delivery_load_from_allocations(
 		allocations, vehicle_category, source_warehouse=source_warehouse
 	)
+	apply_edit_context(load, transport_load)
 	_validate_planning_load(load)
 	return _cost_structure_estimates_for_load(load, vehicle_category)
 
@@ -632,7 +656,7 @@ def _delivery_order_fields():
 
 
 def _get_order_metrics(
-	order_names, include_items=False, source_warehouse=None, tolerate_stale_grouping=False
+	order_names, include_items=False, source_warehouse=None, tolerate_stale_grouping=False, exclude_load=None
 ):
 	order_names = list(dict.fromkeys(order_names or []))
 	if not order_names:
@@ -643,6 +667,7 @@ def _get_order_metrics(
 			include_items=include_items,
 			source_warehouse=source_warehouse,
 			tolerate_stale_grouping=tolerate_stale_grouping,
+			exclude_load=exclude_load,
 		)
 	items = frappe.get_all(
 		"Delivery Order Item",
@@ -700,9 +725,10 @@ def _get_order_metrics(
 			join `tabTransport Load` dl on dl.name = dlo.parent
 			where dlo.delivery_order in %(order_names)s
 			and dl.docstatus in (0, 1)
+			and dl.name != %(exclude_load)s
 			group by dlo.delivery_order_item
 		""",
-		{"order_names": tuple(order_names)},
+		{"order_names": tuple(order_names), "exclude_load": exclude_load or ""},
 		as_dict=True,
 	)
 	allocations = {row.delivery_order_item: row for row in allocation_rows}

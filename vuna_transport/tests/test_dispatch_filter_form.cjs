@@ -4,6 +4,86 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
+test("planner uses Frappe's native filter count and clear buttons without replacing their markup", async () => {
+  const control = () => ({
+    classes: [],
+    addClass(name) {
+      this.classes.push(name);
+      return this;
+    },
+    prop(name, value) {
+      this[name] = value;
+      return this;
+    },
+  });
+  const filter_button = control();
+  const filter_x_button = control();
+  const selector = {};
+  let options,
+    initialized = 0,
+    changed = 0;
+  class FilterGroup {
+    static make_buttons() {
+      return { $selector: selector, filter_button, filter_x_button };
+    }
+    constructor(opts) {
+      options = opts;
+    }
+    update_filter_button() {
+      initialized++;
+    }
+  }
+  const vuna_transport = { DispatchPlanning: {} };
+  vm.runInNewContext(
+    fs.readFileSync(
+      path.join(
+        __dirname,
+        "../vuna_transport/page/dispatch_planning/dispatch_planning.js"
+      ),
+      "utf8"
+    ),
+    {
+      frappe: {
+        provide() {},
+        pages: { "dispatch-planning": {} },
+        model: {
+          with_doctype: async (doctype) =>
+            assert.equal(doctype, "Transport Demand"),
+        },
+        ui: { FilterGroup },
+      },
+      vuna_transport,
+      __: (text) => text,
+    }
+  );
+  const c = Object.create(vuna_transport.DispatchPlanning.Controller.prototype);
+  const host = {
+    empty() {
+      return this;
+    },
+    append(node) {
+      assert.equal(node, selector);
+      return this;
+    },
+  };
+  Object.assign(c, {
+    $root: { find: () => host },
+    customer_context: { doctype: "Transport Demand" },
+    filters_changed() {
+      changed++;
+    },
+  });
+  await c.make_native_filter_group();
+  assert.equal(options.filter_button, filter_button);
+  assert.equal(options.filter_x_button, filter_x_button);
+  assert.equal(initialized, 1);
+  assert.equal(filter_button.disabled, false);
+  assert.ok(filter_button.classes.includes("btn-native-filter"));
+  assert.ok(filter_x_button.classes.includes("btn-clear-native-filter"));
+  options.on_change();
+  assert.equal(changed, 1);
+});
+
 test("configured field picker stores metadata fieldnames without freezing labels", async () => {
   let handlers, choices;
   const properties = [];
