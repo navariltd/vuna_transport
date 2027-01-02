@@ -24,6 +24,7 @@ def get_planning_items(
 	date_to: str | None = None,
 	start: int = 0,
 	planning_filters: dict | str | None = None,
+	transport_load: str | None = None,
 ) -> dict:
 	from frappe.utils import getdate
 
@@ -31,6 +32,10 @@ def get_planning_items(
 
 	require_doctype_permission("Transport Demand", "read")
 	require_company_access(company)
+	if transport_load:
+		from vuna_transport.services.planning.planner_load_edit_service import editable_load
+
+		editable_load(transport_load, company)
 	if date_from and date_to and getdate(date_from) > getdate(date_to):
 		frappe.throw(_("Required date range is invalid."))
 	filters = {
@@ -72,7 +77,7 @@ def get_planning_items(
 			from vuna_transport.services.planning.transport_load_service import planning_demand_context
 
 			demand = frappe.get_doc("Transport Demand", name)
-			items = available_items(demand)
+			items = available_items(demand, exclude_load=transport_load)
 			for item in items:
 				item.update(planning_demand_context(demand))
 			rows.extend(items)
